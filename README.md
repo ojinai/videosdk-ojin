@@ -28,7 +28,7 @@ report. Rules: never request, read, print, echo, log or commit any secret value,
 1. Prerequisites: stop, and tell me how to install it, if `uv --version` fails (https://docs.astral.sh/uv/; uv fetches Python 3.12 itself) or there is
    no headless Chromium or browser tool. Ask me which provider path I use: "openai" (an OpenAI key) or "openrouter" (OpenRouter, Deepgram and ElevenLabs keys).
 2. git clone https://github.com/ojinai/videosdk-plugins-ojin && cd videosdk-plugins-ojin
-3. Keys stay out of this conversation. Tell me to run `cp .env.example .env` myself in the clone and fill in, locally, VIDEOSDK_AUTH_TOKEN (or
+3. Keys stay out of this conversation. Tell me to run `(umask 077; cp .env.example .env) && chmod 600 .env` myself in the clone and fill in, locally, VIDEOSDK_AUTH_TOKEN (or
    VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY), OJIN_API_KEY and OJIN_CONFIG_ID (README section "Get your Ojin and VideoSDK credentials" says where they
    come from), plus OPENAI_API_KEY for the openai path, or EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs, OPENROUTER_API_KEY, DEEPGRAM_API_KEY and
    ELEVENLABS_API_KEY for the openrouter path. Leave VIDEOSDK_ROOM_ID and OJIN_WS_URL empty so the example creates its own new room and uses the
@@ -69,7 +69,7 @@ Python is older; a plain pip setup needs Python 3.12 or 3.13), a browser with a 
 ```bash
 git clone https://github.com/ojinai/videosdk-plugins-ojin && cd videosdk-plugins-ojin
 uv sync --extra example            # plugin, example dependencies and the offline tests
-cp .env.example .env               # then fill in the values in your editor
+(umask 077; cp .env.example .env) && chmod 600 .env   # private file; then fill in the values
 uv run python examples/agent.py    # run it in a terminal
 ```
 
