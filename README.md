@@ -1,0 +1,225 @@
+# videosdk-plugins-ojin
+
+An [Ojin](https://ojin.ai) real-time avatar for [VideoSDK AI Agents](https://docs.videosdk.live/ai_agents/introduction).
+Add one line to your agent's pipeline and it speaks through a lip-synced face in the VideoSDK room.
+
+```python
+from videosdk.plugins.ojin import OjinAvatar
+
+pipeline = Pipeline(stt=..., llm=..., tts=..., vad=..., avatar=OjinAvatar())
+```
+
+It works like VideoSDK's own Simli and Anam avatar plugins: the agent publishes the avatar's video and its
+lip-synced audio as its camera and microphone, the agent's TTS drives the face, and barge-in stops it mid-sentence.
+
+Status: community plugin, not yet on PyPI (install from GitHub, see below), and **tested only partly in a live VideoSDK
+room**: video and the greeting work, a full spoken conversation is not yet verified (see Known limits).
+
+## Try it with your coding agent
+
+Give this to Claude Code, Codex or any coding agent that can run a shell and a browser. It needs nothing outside this repo.
+
+```text
+Set up and test the Ojin avatar example in https://github.com/ojinai/videosdk-plugins-ojin and report the result.
+1. Check prerequisites: `uv --version` (https://docs.astral.sh/uv/; uv fetches Python 3.12 itself) and a headless Chromium or browser tool.
+2. git clone https://github.com/ojinai/videosdk-plugins-ojin && cd videosdk-plugins-ojin
+3. cp .env.example .env (gitignored). Pick ONE provider path and ask me for its values, then write them into .env yourself:
+   always VIDEOSDK_AUTH_TOKEN (or VIDEOSDK_API_KEY + VIDEOSDK_SECRET_KEY), OJIN_API_KEY, OJIN_CONFIG_ID;
+   openai path: OPENAI_API_KEY; openrouter path: EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs,
+   OPENROUTER_API_KEY, DEEPGRAM_API_KEY, ELEVENLABS_API_KEY. Never print, log or commit any secret.
+4. uv sync --extra example (add --extra example-openrouter for the openrouter path).
+5. Start `PYTHONUNBUFFERED=1 uv run python examples/agent.py > agent.log 2>&1 &` in the background and poll agent.log for
+   "Interact with agent here at". It takes 70 to 110 s. Strip ANSI codes (sed 's/\x1b\[[0-9;]*m//g') before extracting the
+   https://playground.videosdk.live/... link, keep it in a file, never echo it, and do not share agent.log (it holds the token).
+6. Keep the agent running. Start a second background process: `cd examples && python3 -m http.server 8000 --bind 127.0.0.1`.
+7. Within 90 s of the link, open http://127.0.0.1:8000/viewer.html in headless Chromium started with
+   --use-fake-device-for-media-stream --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required,
+   paste the link and press Join.
+8. Proof: the viewer log shows "agent video 800x1440" and agent.log contains "agent output speech: Hi! I'm an Ojin avatar".
+9. Stop the browser, http.server and agent.
+10. Report: pass/fail per step, time to the link, and any error. Do not include secrets or the playground link.
+```
+
+## Quickstart (clone to talking avatar)
+
+Prerequisites: macOS or Linux, [`uv`](https://docs.astral.sh/uv/) (it downloads Python 3.12 for you if your system
+Python is older; a plain pip setup needs Python 3.12 or 3.13), a browser with a microphone, and:
+
+- a VideoSDK account (free plan, $20 of credit on sign-up, no card): an auth token or an API key and secret from the
+  [VideoSDK dashboard API keys page](https://app.videosdk.live/api-keys)
+  ([how credentials are resolved](https://docs.videosdk.live/ai_agents/authentication-and-token));
+- an Ojin API key and a persona config ID (see [Get your Ojin and VideoSDK credentials](#get-your-ojin-and-videosdk-credentials));
+- keys for one provider path: either an OpenAI API key (speech-to-text, LLM and TTS in one), or OpenRouter, Deepgram
+  and ElevenLabs keys (see [Without OpenAI](#without-openai)).
+
+```bash
+git clone https://github.com/ojinai/videosdk-plugins-ojin && cd videosdk-plugins-ojin
+uv sync --extra example            # plugin, example dependencies and the offline tests
+cp .env.example .env               # then fill in the values in your editor
+uv run python examples/agent.py    # run it in a terminal
+```
+
+What to expect:
+
+- **Wait about a minute.** The Ojin session starts (about 13 s), then VideoSDK creates the room and joins it; the
+  playground link appears roughly 70 to 110 s after start, in the middle of INFO log lines:
+
+  ```text
+  ... INFO ... Interact with agent here at:
+  https://playground.videosdk.live/?token=...&meetingId=...
+  ```
+
+- Run it in a terminal. If you redirect stdout to a file or pipe, set `PYTHONUNBUFFERED=1` or the link never shows.
+- The token in the link is short-lived and the agent exits after a 90 s "No-participant timeout" if nobody joins, so
+  open the viewer as soon as the link appears.
+
+VideoSDK's playground receives the avatar's video but only draws an audio visualizer, so to see the face use the
+bundled viewer instead:
+
+```bash
+cd examples && python3 -m http.server 8000 --bind 127.0.0.1   # localhost, so the browser allows the microphone
+```
+
+Open <http://localhost:8000/viewer.html>, paste the printed playground link (it carries the token and meeting id), press
+Join and allow the microphone. The avatar greets you, then talk. Stop the agent with Ctrl+C. (The viewer needs internet
+access to load VideoSDK's JS SDK.)
+
+### Without OpenAI
+
+Set `EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs` in `.env` (OpenAI stays the default) and install the extra:
+OpenRouter for the LLM (`OPENROUTER_API_KEY`, optional `OPENROUTER_MODEL`, default `openai/gpt-4o-mini`), Deepgram for
+speech-to-text (`DEEPGRAM_API_KEY`) and ElevenLabs for the voice (`ELEVENLABS_API_KEY`, optional `ELEVENLABS_VOICE_ID`).
+ElevenLabs is requested as `pcm_24000`, i.e. 24 kHz mono, which is what the avatar expects.
+`OPENAI_API_KEY` can stay empty on this path. A minimal `.env`:
+
+```bash
+EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs
+VIDEOSDK_AUTH_TOKEN=...          # or VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY
+OJIN_API_KEY=...
+OJIN_CONFIG_ID=...
+OPENROUTER_API_KEY=...
+DEEPGRAM_API_KEY=...
+ELEVENLABS_API_KEY=...
+```
+
+```bash
+uv sync --extra example --extra example-openrouter
+uv run python examples/agent.py
+```
+
+Offline check first, no keys or network: `uv run pytest -q`.
+
+## Use it in your own agent
+
+Not on PyPI yet (coming); install from GitHub:
+
+```bash
+pip install "videosdk-plugins-ojin @ git+https://github.com/ojinai/videosdk-plugins-ojin.git"
+# or: uv add "videosdk-plugins-ojin @ git+https://github.com/ojinai/videosdk-plugins-ojin.git"
+```
+
+Note the import path: this plugin is `videosdk.plugins.ojin`, whereas VideoSDK's built-in avatar plugins (for example
+Simli: `from videosdk.agents.plugins import SimliAvatar`) are imported from `videosdk.agents.plugins`.
+
+```python
+from videosdk.agents import AgentSession, Pipeline
+from videosdk.plugins.ojin import OjinAvatar
+from videosdk.plugins.silero import SileroVAD
+
+pipeline = Pipeline(
+    stt=stt,
+    llm=llm,
+    tts=tts,  # 24 kHz mono PCM
+    vad=SileroVAD(),
+    avatar=OjinAvatar(),  # reads OJIN_API_KEY, OJIN_CONFIG_ID, optional OJIN_WS_URL
+)
+session = AgentSession(agent=my_agent, pipeline=pipeline)
+await session.start(wait_for_participant=True, run_until_shutdown=True)
+```
+
+(`examples/agent.py` is the complete, working version.) Environment variables: `OJIN_API_KEY`, `OJIN_CONFIG_ID`, and
+`VIDEOSDK_AUTH_TOKEN` (or `VIDEOSDK_API_KEY` plus `VIDEOSDK_SECRET_KEY`). Use whichever STT, LLM and TTS plugins you
+already use.
+
+### Get your Ojin and VideoSDK credentials
+
+- **Ojin API key:** sign in to the [Ojin dashboard](https://ojin.ai), open **API Keys**, click **Create API Key** and
+  copy it (it is shown once). See the [authentication guide](https://docs.ojin.ai/getting-started/authentication).
+- **Ojin config ID (the face/persona):** in the [dashboard](https://ojin.ai/dashboard) choose Human Portrait or Human
+  Presence, open **Configs**, create a configuration (or copy a persona template), open it and copy its
+  **Model Config ID**. Background: [Build with the Python SDK](https://docs.ojin.ai/models/build-with-python-sdk). If
+  you cannot find these in your account, ask Ojin through [ojin.ai](https://ojin.ai); the public docs list no other
+  self-service route.
+- **VideoSDK token or API key and secret:** [app.videosdk.live/api-keys](https://app.videosdk.live/api-keys), see
+  [Authentication and tokens](https://docs.videosdk.live/ai_agents/authentication-and-token).
+
+## Configuration
+
+| Argument | Environment | Default |
+|---|---|---|
+| `api_key` | `OJIN_API_KEY` | required |
+| `config_id` (the persona) | `OJIN_CONFIG_ID` | required |
+| `ws_url` | `OJIN_WS_URL` | the Ojin SDK's production endpoint |
+| `input_sample_rate`, `input_channels` | | 24000, 1 (what VideoSDK's TTS track passes to avatars) |
+| `session_ready_timeout` | | 30 s |
+| `stv_config` | | `ojin.stv.STVConfig()` |
+
+`OjinAvatar` also works as `RoomOptions(avatar=...)`, and with realtime (speech-to-speech) models in
+`Pipeline(llm=realtime_model, avatar=...)`, as the Simli and Anam plugins do.
+
+## How it works
+
+VideoSDK calls `connect()`, publishes `audio_track` and `video_track` as the agent's microphone and camera, and copies
+every TTS chunk to `handle_audio_input()` while muting the raw TTS. The plugin feeds those chunks to an Ojin session
+through the `ojin-client` SDK (one Ojin turn per reply, closed by VideoSDK's `send_segment_end()`), and the SDK hands back
+paced, lip-synced audio and video frames. On barge-in (`interrupt()`) the plugin drops TTS still in flight until the
+next reply starts (the rule VideoSDK applies to its own tracks), fades out the avatar audio it has queued (60 ms) and
+drops queued video, and cancels the reply in Ojin, also when Ojin had not started playing it yet. Details and source
+references: [DESIGN.md](DESIGN.md).
+
+If the Ojin session fails mid-call, the plugin plays the agent's TTS itself, so the agent stays audible with a frozen
+face, and logs the reason.
+
+## Known limits
+
+- **Conversation not yet shown live end to end.** Video and the greeting worked in a live room on 7 Dec 2026. An
+  earlier run heard nothing (fixed, see the next item); a later run saw the agent receiving the viewer's microphone,
+  but a full spoken conversation has not been verified.
+- **Importing the plugin caps VideoSDK's WebRTC (vsaiortc) DTLS at 1.2, process-wide.** With `cryptography` 51
+  (OpenSSL 4.1) vsaiortc's DTLS client sends a 1.6 kB DTLS 1.3 ClientHello and its handshake never completes. The agent
+  is the DTLS client only on its *receive* transport, so it speaks and shows video but never hears anyone. This hits
+  any VideoSDK agent in that environment, avatar or not; `src/videosdk/plugins/ojin/_dtls.py` explains.
+- How fast a barge-in cuts the avatar is mostly VideoSDK's turn detection: by default the user must speak 0.5 s after
+  VAD onset (`InterruptConfig.interrupt_min_duration`), or the final transcript does it. Tune it in `Pipeline(...)`.
+- The agent's "speaking" state follows Ojin: it ends when Ojin reports the end of its turn and the last buffered audio
+  has played (a 90 s failsafe covers a lost event).
+- TTS audio is assumed to be 24 kHz mono, as VideoSDK's Simli and Anam plugins assume. A TTS plugin that hands the
+  avatar another format needs `input_sample_rate` / `input_channels` set to match.
+- If the session cannot start, `connect()` raises and the agent does not start (same as Simli and Anam).
+- Video is the persona's native resolution at 25 fps; there is no resizing option.
+- One avatar per agent process. No idle timeout: the Ojin session (and its cost) lasts as long as the agent's session.
+- On macOS, PyAV and OpenCV each bundle FFmpeg's `libavdevice`, and Python prints an `objc` "implemented in both"
+  warning at import. It is harmless for this plugin (OpenCV is only used by the Ojin SDK to decode JPEG frames). At shutdown you may also
+  see a `nanobind: leaked ...` warning; it is cosmetic too.
+- Requires Python 3.12 or 3.13 (VideoSDK's avatar plugins do too).
+
+## Releasing
+
+Releases go to PyPI by Trusted Publishing (no tokens) through `.github/workflows/release.yml`. Bump
+`__version__` in `src/videosdk/plugins/ojin/version.py` and merge to `main`: the workflow checks that the version
+changed, runs ruff and the offline tests, builds, publishes to PyPI (GitHub Environment `pypi`) and tags `vX.Y.Z`.
+It can also be run by hand (workflow_dispatch) to publish the version currently on `main`.
+One-time setup: a pending trusted publisher on PyPI (owner `ojinai`, repo `videosdk-plugins-ojin`, workflow
+`release.yml`, environment `pypi`) and a GitHub Environment named `pypi`.
+
+## Development
+
+```bash
+uv sync
+uv run pytest -q
+uv run ruff check . && uv run ruff format --check .
+```
+
+## License
+
+BSD 2-Clause (see LICENSE).

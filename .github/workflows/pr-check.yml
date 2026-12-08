@@ -1,0 +1,40 @@
+name: PR Check
+
+# Runs on every pull request to main: everything the release pipeline verifies, except
+# artifact upload and publish.
+#   * "PR Check / verify" - ruff format, ruff lint and the offline tests (shared ci-verify
+#     composite action, also used by release.yml so the two cannot drift)
+#   * "PR Check / build"  - uv build, proving the package builds (sdist + wheel)
+#   * "PR Check / examples" - bug-lint on examples/ (not part of the wheel; never blocks a release)
+# Publishing (PyPI) and tagging never run here.
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: pr-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ci-verify
+
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv build
+
+  # F = pyflakes (undefined names, unused imports), E9 = syntax errors.
+  examples:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uvx ruff check --select F,E9 examples

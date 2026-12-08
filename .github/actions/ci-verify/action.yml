@@ -1,0 +1,18 @@
+name: CI Verify
+description: >-
+  Lint, format-check and run the offline tests of videosdk-plugins-ojin (src + tests). No
+  build, no publish. Shared by pr-check.yml and release.yml so the PR gate and the release
+  verify gate run identical checks and can never drift.
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v7
+    - run: uv sync
+      shell: bash
+    - run: uv run ruff format --check src tests
+      shell: bash
+    - run: uv run ruff check src tests
+      shell: bash
+    - run: uv run pytest tests # offline suite: fakes only, no network, no keys
+      shell: bash
