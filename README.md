@@ -36,8 +36,8 @@ report. Rules: never request, read, print, echo, log or commit any secret value,
    path: `for n in <names>; do grep -Eq "^(export )?$n=[\"']?[^\"'[:space:]]" .env && echo "$n set" || echo "$n MISSING"; done`
    (for VideoSDK, either VIDEOSDK_AUTH_TOKEN or both VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY). If any is MISSING, tell me which name and wait again.
 4. `uv sync --extra example` (add `--extra example-openrouter` for the openrouter path).
-5. Check port 8000 is free (`lsof -nP -iTCP:8000 -sTCP:LISTEN` prints nothing); if not, stop and tell me. Note the time as T0, then start
-   `PYTHONUNBUFFERED=1 uv run python examples/agent.py > agent.log 2>&1 & echo $! > agent.pid` and poll agent.log for "Interact with agent here at"
+5. Check port 8000 is free (`lsof -nP -iTCP:8000 -sTCP:LISTEN` prints nothing); if not, stop and tell me. Note the time as T0, then (so no inherited setting overrides the production endpoint or the new room) start
+   `env -u OJIN_WS_URL -u VIDEOSDK_ROOM_ID PYTHONUNBUFFERED=1 uv run python examples/agent.py > agent.log 2>&1 & echo $! > agent.pid` and poll agent.log for "Interact with agent here at"
    (70 to 110 s; give up after 180 s, record the step as failed with the log tail (no secrets), and go to step 9 to clean up). Strip ANSI codes (sed 's/\x1b\[[0-9;]*m//g'), extract the
    https://playground.videosdk.live/... link into a file and never echo it.
 6. Start a second background process: `python3 -m http.server 8000 --bind 127.0.0.1 --directory examples & echo $! > http.pid` (from the clone root).
@@ -45,8 +45,8 @@ report. Rules: never request, read, print, echo, log or commit any secret value,
    --use-fake-device-for-media-stream --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required, paste the link from the file and press Join.
    Success: the viewer log shows a line "agent video <width>x<height>" (the first avatar frame; any size); if it has not appeared 60 s after Join, record the step as failed and go to step 9. Time to first frame = seconds from T0 to that line.
 8. Greeting proof: agent.log contains "agent output speech: Hi! I'm an Ojin avatar" (grep it; do not print anything else from the log).
-9. Cleanup: close the browser, then `kill $(cat http.pid) $(cat agent.pid)`, wait 5 s and confirm with `kill -0` that both are gone and nothing listens
-   on port 8000. Delete agent.log, agent.pid, http.pid and the link file.
+9. Cleanup (run it on every path, including failures; skip what was never started): close the browser if open, then for each of http.pid and agent.pid
+   that exists, `kill $(cat <file>)`; wait 5 s and confirm with `kill -0` that those processes are gone and nothing listens on port 8000. Delete agent.log, agent.pid, http.pid and the link file.
 10. Report: pass or fail per step (cleanup passes only if both processes are confirmed gone), seconds from T0 to the first avatar frame, and any error
    text (without secrets or the link).
 This starts paid VideoSDK, Ojin and model-provider sessions for a minute or two; that is expected.
