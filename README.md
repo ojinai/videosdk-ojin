@@ -12,33 +12,47 @@ pipeline = Pipeline(stt=..., llm=..., tts=..., vad=..., avatar=OjinAvatar())
 It works like VideoSDK's own Simli and Anam avatar plugins: the agent publishes the avatar's video and its
 lip-synced audio as its camera and microphone, the agent's TTS drives the face, and barge-in stops it mid-sentence.
 
-Status: community plugin, not yet on PyPI (install from GitHub, see below), and **tested only partly in a live VideoSDK
+Status: community plugin, [on PyPI](https://pypi.org/project/videosdk-plugins-ojin/), and **tested only partly in a live VideoSDK
 room**: video and the greeting work, a full spoken conversation is not yet verified (see Known limits).
 
 ## Try it with your coding agent
 
-Give this to Claude Code, Codex or any coding agent that can run a shell and a browser. It needs nothing outside this repo.
+Give this to Claude Code, Codex or any coding agent that can run a shell and a browser. It needs nothing outside this repo. You fill in `.env` yourself, locally: the prompt never asks for your keys, and the agent only checks that the variable names are set. It starts a new VideoSDK room and paid sessions for a minute or two.
+
+<details>
+<summary>Show the prompt (copy it with the button)</summary>
 
 ```text
-Set up and test the Ojin avatar example in https://github.com/ojinai/videosdk-plugins-ojin and report the result.
-1. Check prerequisites: `uv --version` (https://docs.astral.sh/uv/; uv fetches Python 3.12 itself) and a headless Chromium or browser tool.
+Set up and smoke-test the Ojin avatar example in https://github.com/ojinai/videosdk-plugins-ojin on this macOS or Linux machine, then
+report. Rules: never request, read, print, echo, log or commit any secret value, and never print or share the playground link or agent.log (they hold a token).
+1. Prerequisites: stop, and tell me how to install it, if `uv --version` fails (https://docs.astral.sh/uv/; uv fetches Python 3.12 itself) or there is
+   no headless Chromium or browser tool. Ask me which provider path I use: "openai" (an OpenAI key) or "openrouter" (OpenRouter, Deepgram and ElevenLabs keys).
 2. git clone https://github.com/ojinai/videosdk-plugins-ojin && cd videosdk-plugins-ojin
-3. cp .env.example .env (gitignored). Pick ONE provider path and ask me for its values, then write them into .env yourself:
-   always VIDEOSDK_AUTH_TOKEN (or VIDEOSDK_API_KEY + VIDEOSDK_SECRET_KEY), OJIN_API_KEY, OJIN_CONFIG_ID;
-   openai path: OPENAI_API_KEY; openrouter path: EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs,
-   OPENROUTER_API_KEY, DEEPGRAM_API_KEY, ELEVENLABS_API_KEY. Never print, log or commit any secret.
-4. uv sync --extra example (add --extra example-openrouter for the openrouter path).
-5. Start `PYTHONUNBUFFERED=1 uv run python examples/agent.py > agent.log 2>&1 &` in the background and poll agent.log for
-   "Interact with agent here at". It takes 70 to 110 s. Strip ANSI codes (sed 's/\x1b\[[0-9;]*m//g') before extracting the
-   https://playground.videosdk.live/... link, keep it in a file, never echo it, and do not share agent.log (it holds the token).
-6. Keep the agent running. Start a second background process: `cd examples && python3 -m http.server 8000 --bind 127.0.0.1`.
-7. Within 90 s of the link, open http://127.0.0.1:8000/viewer.html in headless Chromium started with
-   --use-fake-device-for-media-stream --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required,
-   paste the link and press Join.
-8. Proof: the viewer log shows "agent video 800x1440" and agent.log contains "agent output speech: Hi! I'm an Ojin avatar".
-9. Stop the browser, http.server and agent.
-10. Report: pass/fail per step, time to the link, and any error. Do not include secrets or the playground link.
+3. Keys stay out of this conversation. Tell me to run `cp .env.example .env` myself in the clone and fill in, locally, VIDEOSDK_AUTH_TOKEN (or
+   VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY), OJIN_API_KEY and OJIN_CONFIG_ID (README section "Get your Ojin and VideoSDK credentials" says where they
+   come from), plus OPENAI_API_KEY for the openai path, or EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs, OPENROUTER_API_KEY, DEEPGRAM_API_KEY and
+   ELEVENLABS_API_KEY for the openrouter path. Leave VIDEOSDK_ROOM_ID and OJIN_WS_URL empty so the example creates its own new room and uses the
+   production Ojin endpoint. Wait until I say it is done. Never open, cat or print .env. Then check only that the NAMES have a value, for the names of my
+   path: `for n in <names>; do grep -Eq "^(export )?$n=[\"']?[^\"'[:space:]]" .env && echo "$n set" || echo "$n MISSING"; done`
+   (for VideoSDK, either VIDEOSDK_AUTH_TOKEN or both VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY). If any is MISSING, tell me which name and wait again.
+4. `uv sync --extra example` (add `--extra example-openrouter` for the openrouter path).
+5. Check port 8000 is free (`lsof -nP -iTCP:8000 -sTCP:LISTEN` prints nothing); if not, stop and tell me. Note the time as T0, then start
+   `PYTHONUNBUFFERED=1 uv run python examples/agent.py > agent.log 2>&1 & echo $! > agent.pid` and poll agent.log for "Interact with agent here at"
+   (70 to 110 s; give up after 180 s and report the failure with the log tail, no secrets). Strip ANSI codes (sed 's/\x1b\[[0-9;]*m//g'), extract the
+   https://playground.videosdk.live/... link into a file and never echo it.
+6. Start a second background process: `cd examples && python3 -m http.server 8000 --bind 127.0.0.1 & echo $! > ../http.pid`.
+7. Within 90 s of the link (the agent exits after 90 s with nobody in the room), open http://127.0.0.1:8000/viewer.html in headless Chromium started with
+   --use-fake-device-for-media-stream --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required, paste the link from the file and press Join.
+   Success: the viewer log shows "agent video 800x1440" (the first avatar frame); time to first frame = seconds from T0 to that line.
+8. Greeting proof: agent.log contains "agent output speech: Hi! I'm an Ojin avatar" (grep it; do not print anything else from the log).
+9. Cleanup: close the browser, then `kill $(cat http.pid) $(cat agent.pid)`, wait 5 s and confirm with `kill -0` that both are gone and nothing listens
+   on port 8000. Delete agent.log, agent.pid, http.pid and the link file.
+10. Report: pass or fail per step (cleanup passes only if both processes are confirmed gone), seconds from T0 to the first avatar frame, and any error
+   text (without secrets or the link).
+This starts paid VideoSDK, Ojin and model-provider sessions for a minute or two; that is expected.
 ```
+
+</details>
 
 ## Quickstart (clone to talking avatar)
 
@@ -111,11 +125,9 @@ Offline check first, no keys or network: `uv run pytest -q`.
 
 ## Use it in your own agent
 
-Not on PyPI yet (coming); install from GitHub:
-
 ```bash
-pip install "videosdk-plugins-ojin @ git+https://github.com/ojinai/videosdk-plugins-ojin.git"
-# or: uv add "videosdk-plugins-ojin @ git+https://github.com/ojinai/videosdk-plugins-ojin.git"
+pip install videosdk-plugins-ojin
+# or: uv add videosdk-plugins-ojin
 ```
 
 Note the import path: this plugin is `videosdk.plugins.ojin`, whereas VideoSDK's built-in avatar plugins (for example
