@@ -26,7 +26,7 @@ from videosdk.plugins.openai import OpenAILLM, OpenAISTT, OpenAITTS
 from videosdk.plugins.silero import SileroVAD
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-load_dotenv()
+load_dotenv(override=True)
 
 
 class AvatarAgent(Agent):
