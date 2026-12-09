@@ -435,3 +435,12 @@ async def test_late_cancel_never_hits_the_next_reply(make_client):
     await asyncio.sleep(0.02)
     assert sent(c).count("interrupt") == 2
     await a.aclose()
+
+
+async def test_video_delay_option_reaches_the_track():
+    from videosdk.plugins.ojin.tracks import DEFAULT_VIDEO_DELAY_S
+
+    assert OjinAvatar(api_key="k", config_id="c")._video_delay_s == DEFAULT_VIDEO_DELAY_S
+    assert OjinAvatar(api_key="k", config_id="c", video_delay_s=0.1)._video_delay_s == 0.1
+    with pytest.raises(ValueError):
+        OjinAvatar(api_key="k", config_id="c", video_delay_s=-1)
