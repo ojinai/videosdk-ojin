@@ -15,7 +15,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from .tracks import OjinAudioTrack, OjinVideoTrack
+from .tracks import DEFAULT_VIDEO_DELAY_S, OjinAudioTrack, OjinVideoTrack
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,9 @@ class OjinAvatar:
     ``OJIN_CONFIG_ID`` (the persona) from the environment unless given, and
     ``OJIN_WS_URL`` to override the Ojin endpoint.
 
+    ``video_delay_s`` holds each picture this long before it is published, so it meets its audio
+    (the default was measured through VideoSDK in Chrome; use 0 to publish frames as they arrive).
+
     Note: this class deliberately has no ``participant_id`` attribute; VideoSDK
     treats objects that have one as a separate avatar-server participant.
     """
@@ -57,6 +60,7 @@ class OjinAvatar:
         input_channels: int = DEFAULT_INPUT_CHANNELS,
         session_ready_timeout: float = DEFAULT_SESSION_READY_TIMEOUT,
         stv_config: Any | None = None,
+        video_delay_s: float = DEFAULT_VIDEO_DELAY_S,
         client_factory: Callable[..., Any] | None = None,
     ) -> None:
         self._api_key = api_key or os.getenv("OJIN_API_KEY")
@@ -70,6 +74,9 @@ class OjinAvatar:
         self._input_channels = int(input_channels)
         self._ready_timeout = session_ready_timeout
         self._stv_config = stv_config
+        if video_delay_s < 0:
+            raise ValueError("video_delay_s must be >= 0")
+        self._video_delay_s = float(video_delay_s)
         self._client_factory = client_factory
 
         self.audio_track: OjinAudioTrack | None = None
@@ -118,7 +125,7 @@ class OjinAvatar:
             kwargs["config"] = self._stv_config
 
         self.audio_track = OjinAudioTrack()
-        self.video_track = OjinVideoTrack()
+        self.video_track = OjinVideoTrack(delay_s=self._video_delay_s)
         client = factory(
             api_key=self._api_key,
             config_id=self._config_id,

@@ -65,7 +65,7 @@ async def test_audio_clear_and_stop():
 
 async def test_video_frames_and_monotonic_pts():
     clock = FakeClock()
-    t = OjinVideoTrack(clock=clock)
+    t = OjinVideoTrack(clock=clock, delay_s=0)
     t.push_rgb(bytes([10]) * (4 * 2 * 3), 4, 2)
     t.push_rgb(bytes([20]) * (4 * 2 * 3), 4, 2)
     f1 = await t.recv()
@@ -77,7 +77,7 @@ async def test_video_frames_and_monotonic_pts():
 
 
 async def test_video_holds_last_frame_when_source_stalls():
-    t = OjinVideoTrack(hold_s=0.01)
+    t = OjinVideoTrack(hold_s=0.01, delay_s=0)
     t.push_rgb(bytes([7]) * (2 * 2 * 3), 2, 2)
     first = await t.recv()
     held = await asyncio.wait_for(t.recv(), 1)
@@ -87,14 +87,14 @@ async def test_video_holds_last_frame_when_source_stalls():
 
 
 async def test_video_drops_oldest_when_consumer_lags():
-    t = OjinVideoTrack(max_queue=2)
+    t = OjinVideoTrack(max_queue=2, delay_s=0)
     for v in (1, 2, 3):
         t.push_rgb(bytes([v]) * 12, 2, 2)
     assert (await t.recv()).to_ndarray()[0, 0, 0] == 2
 
 
 async def test_video_waits_for_first_frame():
-    t = OjinVideoTrack(hold_s=0.01)
+    t = OjinVideoTrack(hold_s=0.01, delay_s=0)
     pending = asyncio.ensure_future(t.recv())
     await asyncio.sleep(0.05)
     assert not pending.done()  # nothing to hold yet: wait, never invent a frame
@@ -149,3 +149,47 @@ async def test_delay_from_a_long_stall_is_paid_back_in_the_next_pause():
     out = [int(np.abs((await t.recv()).to_ndarray()).max()) for _ in range(4)]
     assert out == [5000, 20, 5000, 5000]  # 3 of the 4 pause frames skipped, all speech kept
     assert t.trimmed_bytes == 3 * 3840
+
+
+async def test_video_frame_is_held_for_the_delay_before_it_is_sent():
+    clock = FakeClock()
+    t = OjinVideoTrack(delay_s=0.2, clock=clock, sleep=clock.sleep)
+    t.push_rgb(bytes([5]) * 12, 2, 2)
+    clock.now += 0.05  # the frame has already waited 50 ms
+    frame = await t.recv()
+    assert clock.slept == pytest.approx([0.15])
+    assert frame.to_ndarray()[0, 0, 0] == 5
+
+
+async def test_video_delay_zero_sends_at_once():
+    clock = FakeClock()
+    t = OjinVideoTrack(delay_s=0, clock=clock, sleep=clock.sleep)
+    t.push_rgb(bytes([5]) * 12, 2, 2)
+    await t.recv()
+    assert clock.slept == []
+
+
+async def test_video_delay_keeps_frame_order_and_spacing():
+    clock = FakeClock()
+    t = OjinVideoTrack(delay_s=0.2, clock=clock, sleep=clock.sleep)
+    for v in (1, 2, 3):
+        t.push_rgb(bytes([v]) * 12, 2, 2)
+        clock.now += 0.04
+    out = [(await t.recv()).to_ndarray()[0, 0, 0] for _ in range(3)]
+    assert out == [1, 2, 3]
+
+
+async def test_video_flush_while_waiting_drops_the_held_frame():
+    t = OjinVideoTrack(delay_s=0.3, hold_s=0.01)
+    t.push_rgb(bytes([1]) * 12, 2, 2)
+    pending = asyncio.ensure_future(t.recv())
+    await asyncio.sleep(0.05)
+    assert t.flush() == 1
+    t.push_rgb(bytes([2]) * 12, 2, 2)
+    frame = await asyncio.wait_for(pending, 2)
+    assert frame.to_ndarray()[0, 0, 0] == 2
+
+
+def test_negative_video_delay_is_rejected():
+    with pytest.raises(ValueError):
+        OjinVideoTrack(delay_s=-0.1)

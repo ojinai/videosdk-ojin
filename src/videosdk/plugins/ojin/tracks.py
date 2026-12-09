@@ -35,6 +35,12 @@ UNDERRUN_GRACE_S = 0.25
 # Silence padded mid-turn anyway (a longer stall) is paid back by skipping 20 ms frames this quiet
 # (RMS, s16) while more than one frame is queued: pauses get shorter, no speech is lost.
 QUIET_RMS = 100.0
+# Lip sync: Ojin delivers a frame's audio and picture together, but the picture is sent as soon as it
+# arrives while the audio waits in OjinAudioTrack's buffer (<= one 40 ms tick plus the 20 ms framing) and
+# then in the receiver's larger audio jitter buffer. Measured on production through VideoSDK (Chrome
+# receiver, 9 Dec 2026): the picture was 175 to 243 ms early; with a 0.2 s hold it was 61 and 106 ms late,
+# so the default is 0.15 s (about 0.2 s of lead less the small overshoot).
+DEFAULT_VIDEO_DELAY_S = 0.15
 
 
 class OjinAudioTrack(CustomAudioTrack):
@@ -322,6 +328,9 @@ class OjinVideoTrack(CustomVideoTrack):
 
     If no new frame arrives within ``hold_s`` the last one is sent again, so a
     stalled or closed avatar session freezes the face instead of the stream.
+
+    Each frame is held ``delay_s`` after it arrives before it is sent, so the picture meets its audio
+    (see ``DEFAULT_VIDEO_DELAY_S``). ``delay_s=0`` sends frames as soon as they arrive.
     """
 
     def __init__(
@@ -329,11 +338,18 @@ class OjinVideoTrack(CustomVideoTrack):
         *,
         max_queue: int = 10,
         hold_s: float = 0.5,
+        delay_s: float = DEFAULT_VIDEO_DELAY_S,
         clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         super().__init__()
         self.kind = "video"
-        self._queue: deque[np.ndarray] = deque(maxlen=max_queue)
+        if delay_s < 0:
+            raise ValueError("delay_s must be >= 0")
+        self._delay_s = float(delay_s)
+        self._sleep = sleep
+        # (time the frame may be sent, pixels); room for the frames waiting out the delay (up to 50 fps)
+        self._queue: deque[tuple[float, np.ndarray]] = deque(maxlen=max_queue + int(self._delay_s * 50))
         self._event = asyncio.Event()
         self._hold_s = hold_s
         self._clock = clock
@@ -355,7 +371,7 @@ class OjinVideoTrack(CustomVideoTrack):
     def push_rgb(self, rgb: bytes, width: int, height: int) -> None:
         """Queue one RGB24 frame (the oldest is dropped if the consumer lags)."""
         array = np.frombuffer(rgb, dtype=np.uint8).reshape(height, width, 3)
-        self._queue.append(array)
+        self._queue.append((self._clock() + self._delay_s, array))
         self.frames_in += 1
         self._event.set()
 
@@ -382,6 +398,12 @@ class OjinVideoTrack(CustomVideoTrack):
                 await asyncio.wait_for(self._event.wait(), timeout=self._hold_s)
             except TimeoutError:
                 return self._frame(self._last)  # hold the last face
-        array = self._queue.popleft()
+        due, array = self._queue[0]
+        wait = due - self._clock()
+        if wait > 0:
+            await self._sleep(wait)
+            if not self._queue or self._queue[0][1] is not array:
+                return await self.recv()  # flushed (barge-in) while waiting
+        self._queue.popleft()
         self._last = array
         return self._frame(array)
