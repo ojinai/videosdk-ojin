@@ -137,7 +137,7 @@ await session.start(wait_for_participant=True, run_until_shutdown=True)
 ## Requirements
 
 - Python 3.12 or 3.13 (`uv` downloads 3.12 for you).
-- On a laptop, use a solid connection (about 25 Mbit/s down): the agent receives the avatar's video stream from Ojin. In production, run it on a server like any VideoSDK agent.
+- On a laptop, use a solid connection (about 25 Mbit/s down): the agent receives the avatar's video stream from Ojin. In production, deploy it like any VideoSDK agent, e.g. on [VideoSDK Agent Cloud](https://docs.videosdk.live/ai_agents/deployments/agent-cloud/introduction).
 
 ## Configuration
 
