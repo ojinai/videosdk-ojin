@@ -12,8 +12,13 @@ pipeline = Pipeline(stt=..., llm=..., tts=..., vad=..., avatar=OjinAvatar())
 It works like VideoSDK's own Simli and Anam avatar plugins: the agent publishes the avatar's video and its
 lip-synced audio as its camera and microphone, the agent's TTS drives the face, and barge-in stops it mid-sentence.
 
-Status: community plugin, [on PyPI](https://pypi.org/project/videosdk-plugins-ojin/), tested in a live VideoSDK room
-on production Ojin: video, the greeting and a spoken question answered end to end (see Known limits).
+Works with VideoSDK AI Agents on production Ojin. [On PyPI](https://pypi.org/project/videosdk-plugins-ojin/).
+
+## Requirements
+
+- Python 3.12 or 3.13.
+- If you run the agent on a laptop, use a solid connection (about 25 Mbit/s down): the agent receives the avatar's video
+  stream from Ojin. In production, run it on a server like any VideoSDK agent.
 
 ## Try it with your coding agent
 
@@ -48,8 +53,7 @@ start it again and open it in my own browser so I can talk to the avatar. Rules:
 9. Cleanup (run it after the smoke test on every path, including failures, and again when I say "done"; skip what was never started): close the browser if open, then for each of http.pid and agent.pid
    that exists, `kill $(cat <file>)` only if `ps -p $(cat <file>) -o command=` still shows agent.py or http.server (the process may already have exited and the PID been reused); wait 5 s and confirm with `kill -0` that those processes are gone and nothing listens on port 8000. Delete agent.log, agent.pid, http.pid and the link and viewer files.
 10. Only if steps 4 to 8 passed: go live for me. Repeat steps 5 and 6 (new room, new http server), then in the same command that finds the link build my viewer address in a private file
-   (`umask 077; printf 'http://127.0.0.1:8000/viewer.html?%s' "$(sed 's/^[^?]*?//' <linkfile>)" > <viewfile>`) and open it at once in my own browser, since a session that sits idle
-   about 40 s before anyone joins can be dropped: `open "$(cat <viewfile>)"` on macOS, `xdg-open "$(cat <viewfile>)"` on Linux, so no link is echoed (the address sits in your browser history until the token expires, within an hour). (The viewer shows the avatar's face;
+   (`umask 077; printf 'http://127.0.0.1:8000/viewer.html?%s' "$(sed 's/^[^?]*?//' <linkfile>)" > <viewfile>`) and open it in my own browser: `open "$(cat <viewfile>)"` on macOS, `xdg-open "$(cat <viewfile>)"` on Linux, so no link is echoed (the viewer hides the link box and removes the token from the address bar once it loads). (The viewer shows the avatar's face;
    VideoSDK's own playground link shows only an audio visualizer.) Leave both running. Tell me, without the link: click Join and allow the microphone, say hello and talk to the avatar; the agent exits
    about 90 s after nobody is in the room; say "done" and you will run step 9. If the page did not open, tell me, and never print the link.
 11. Report now: pass or fail per step (cleanup passes only if both processes are confirmed gone), seconds from T0 to the first avatar frame, and any error
@@ -89,8 +93,7 @@ What to expect:
   ```
 
 - Run it in a terminal. If you redirect stdout to a file or pipe, set `PYTHONUNBUFFERED=1` or the link never shows.
-- The token in the link is short-lived and the agent exits after a 90 s "No-participant timeout" if nobody joins, so
-  open the viewer as soon as the link appears.
+- The token in the link is short-lived and the agent exits after a 90 s "No-participant timeout" if nobody joins.
 
 VideoSDK's playground receives the avatar's video but only draws an audio visualizer, so to see the face use the
 bundled viewer instead:
@@ -100,7 +103,8 @@ cd examples && python3 -m http.server 8000 --bind 127.0.0.1   # localhost, so th
 ```
 
 Open <http://localhost:8000/viewer.html>, paste the printed playground link (it carries the token and meeting id), press
-Join and allow the microphone. The avatar greets you, then talk. Stop the agent with Ctrl+C. (The viewer needs internet
+Join and allow the microphone. (Opening `viewer.html?token=...&meetingId=...` directly skips the paste: the page hides
+the link box and removes the token from the address bar.) The avatar greets you, then talk. Stop the agent with Ctrl+C. (The viewer needs internet
 access to load VideoSDK's JS SDK.)
 
 ### Without OpenAI
@@ -199,26 +203,24 @@ face, and logs the reason.
 
 ## Known limits
 
-- **Live conversation: shown once, on production.** On 9 Dec 2026 a spoken question was answered end to end in a live
-  VideoSDK room (the agent heard the viewer's microphone, replied, and the avatar spoke with video). Lip sync was
-  fixed in 0.1.2 (see CHANGELOG). Longer sessions and other provider paths have had less testing.
-- **Importing the plugin caps VideoSDK's WebRTC (vsaiortc) DTLS at 1.2, process-wide.** With `cryptography` 51
-  (OpenSSL 4.1) vsaiortc's DTLS client sends a 1.6 kB DTLS 1.3 ClientHello and its handshake never completes. The agent
-  is the DTLS client only on its *receive* transport, so it speaks and shows video but never hears anyone. This hits
-  any VideoSDK agent in that environment, avatar or not; `src/videosdk/plugins/ojin/_dtls.py` explains.
-- How fast a barge-in cuts the avatar is mostly VideoSDK's turn detection: by default the user must speak 0.5 s after
-  VAD onset (`InterruptConfig.interrupt_min_duration`), or the final transcript does it. Tune it in `Pipeline(...)`.
-- The agent's "speaking" state follows Ojin: it ends when Ojin reports the end of its turn and the last buffered audio
-  has played (a 90 s failsafe covers a lost event).
-- TTS audio is assumed to be 24 kHz mono, as VideoSDK's Simli and Anam plugins assume. A TTS plugin that hands the
-  avatar another format needs `input_sample_rate` / `input_channels` set to match.
-- If the session cannot start, `connect()` raises and the agent does not start (same as Simli and Anam).
+- One avatar per agent process.
 - Video is the persona's native resolution at 25 fps; there is no resizing option.
-- One avatar per agent process. No idle timeout: the Ojin session (and its cost) lasts as long as the agent's session.
-- On macOS, PyAV and OpenCV each bundle FFmpeg's `libavdevice`, and Python prints an `objc` "implemented in both"
-  warning at import. It is harmless for this plugin (OpenCV is only used by the Ojin SDK to decode JPEG frames). At shutdown you may also
-  see a `nanobind: leaked ...` warning; it is cosmetic too.
-- Requires Python 3.12 or 3.13 (VideoSDK's avatar plugins do too).
+- TTS audio is assumed to be 24 kHz mono, as VideoSDK's Simli and Anam plugins assume. For a TTS plugin that hands the
+  avatar another format, set `input_sample_rate` / `input_channels` on `OjinAvatar` to match.
+- The Ojin session (and its cost) lasts as long as the agent's session; there is no idle timeout.
+- How fast a barge-in cuts the avatar is VideoSDK's turn detection: by default the user must speak 0.5 s after VAD
+  onset (`InterruptConfig.interrupt_min_duration`), or the final transcript does it. Tune it in `Pipeline(...)`.
+
+## Troubleshooting
+
+- **The agent speaks and shows video but never hears anyone.** Importing the plugin caps VideoSDK's WebRTC (vsaiortc)
+  DTLS at 1.2, process-wide. With `cryptography` 51 (OpenSSL 4.1) vsaiortc's DTLS client sends a 1.6 kB DTLS 1.3
+  ClientHello and its handshake never completes; the agent is the DTLS client only on its *receive* transport. This
+  hits any VideoSDK agent in that environment, avatar or not; `src/videosdk/plugins/ojin/_dtls.py` explains.
+- **macOS prints an `objc` "implemented in both" warning at import, and `nanobind: leaked ...` at shutdown.** PyAV and
+  OpenCV each bundle FFmpeg's `libavdevice`. Both warnings are harmless and cosmetic (OpenCV is only used by the Ojin
+  SDK to decode JPEG frames).
+- **The Ojin connection drops while running on a laptop.** The avatar's video stream is heavy; see Requirements.
 
 ## Releasing
 

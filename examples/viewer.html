@@ -7,8 +7,9 @@
   Serve it from localhost (the microphone needs a secure origin):
       cd examples && python -m http.server 8000
   then open  http://localhost:8000/viewer.html  and paste the playground link that
-  examples/agent.py prints (it carries the token and meetingId). Nothing is sent anywhere except
-  to VideoSDK; the link stays in this tab.
+  examples/agent.py prints (it carries the token and meetingId), or open viewer.html?token=...&meetingId=...
+  directly: the page then hides the link box and removes the query from the address bar. Nothing is sent
+  anywhere except to VideoSDK; the link stays in this tab.
 -->
 <html lang="en">
 <head>
@@ -116,7 +117,7 @@
       window.VideoSDK.config(token);
       meeting = window.VideoSDK.initMeeting({ meetingId, name: "Viewer", micEnabled: true, webcamEnabled: false });
       meeting.on("meeting-joined", () => {
-        log(`joined ${meetingId}`);
+        log("joined the room");
         $("mic").disabled = false; $("leave").disabled = false;
         if (meeting.participants && typeof meeting.participants.forEach === "function") meeting.participants.forEach(watch);
       });
@@ -141,7 +142,13 @@
     $("mic").disabled = true; $("leave").disabled = true;
   };
 
-  if (location.search.includes("token=")) $("link").value = location.href;
+  // Opened with ?token=...&meetingId=...: fill the link, hide the box and strip the query, so the
+  // token is neither on screen nor left in the address bar. Without a query, paste the link as usual.
+  if (location.search.includes("token=")) {
+    $("link").value = location.href;
+    $("link").style.display = "none";
+    history.replaceState(null, "", location.pathname);
+  }
 })();
 </script>
 </body>
