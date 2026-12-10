@@ -41,7 +41,7 @@ browser so I can talk to the avatar. Rules: never request, read, print, echo, lo
    path: `for n in <names>; do grep -Eq "^(export )?$n=[\"']?[^\"'[:space:]]" .env && echo "$n set" || echo "$n MISSING"; done`
    (for VideoSDK, either VIDEOSDK_AUTH_TOKEN or both VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY). If any is MISSING, tell me which name and wait again.
 4. `uv sync --extra example` (add `--extra example-openrouter` for the openrouter path).
-5. Check port 8000 is free (`lsof -nP -iTCP:8000 -sTCP:LISTEN` prints nothing); if not, stop and tell me. Then (so no inherited setting overrides the production endpoint or the new room; examples/agent.py loads .env with override, so .env wins over exported provider and credential variables) start
+5. Check port 8000 is free: stop and tell me if `lsof` is missing (`command -v lsof`) or if `lsof -nP -iTCP:8000 -sTCP:LISTEN` prints anything. Then (so no inherited setting overrides the production endpoint or the new room; examples/agent.py loads .env with override, so .env wins over exported provider and credential variables) start
    `umask 077; env -u OJIN_WS_URL -u VIDEOSDK_ROOM_ID PYTHONUNBUFFERED=1 uv run python examples/agent.py > agent.log 2>&1 & echo $! > agent.pid` (the umask sits in the same command, so agent.log and agent.pid are readable only by you) and poll agent.log for "Interact with agent here at"
    (70 to 110 s; give up after 180 s, tell me the log tail without secrets, and go to step 8). Strip ANSI codes (ESC=$(printf '\033'); sed "s/${ESC}\[[0-9;]*m//g"), extract the
    https://playground.videosdk.live/... link into a private file and never echo it (run `umask 077` in the same command that creates the file).
