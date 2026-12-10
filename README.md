@@ -92,7 +92,7 @@ browser so I can talk to the avatar. Rules: never request, read, print, echo, lo
    `open "$(cat <viewfile>)"` on macOS, `xdg-open "$(cat <viewfile>)"` on Linux, so no link is echoed (the viewer hides the link box and removes the token from the address bar once it loads).
    Leave both processes running. Tell me, without the link: click Join, allow the microphone, say hello and talk to the avatar; the agent exits about 90 s after nobody is in the room;
    say "done" when finished. If the page did not open, tell me, and never print the link.
-8. Cleanup (when I say "done", and also if anything above failed; skip what was never started): first tell me to close the viewer tab (it stays joined to the VideoSDK room with the microphone open) and wait until I confirm; then, for each of http.pid and agent.pid that exists, `kill $(cat <file>)` only if
+8. Cleanup (when I say "done", and also if anything above failed; skip what was never started): first tell me to close the viewer tab (it stays joined to the VideoSDK room with the microphone open) and wait up to 30 s for me to confirm (carry on without it, so the paid agent never keeps running while you wait); then, for each of http.pid and agent.pid that exists, `kill $(cat <file>)` only if
    `ps -p $(cat <file>) -o command=` still shows agent.py or http.server (the process may already have exited and the PID been reused); wait 5 s and confirm with `kill -0` that
    those processes are gone and nothing listens on port 8000. Delete agent.log, agent.pid, http.pid and the link and viewer files, and confirm to me.
 This starts a paid VideoSDK, Ojin and model-provider session while it runs; that is expected.
