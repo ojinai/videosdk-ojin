@@ -22,16 +22,16 @@ Works with VideoSDK AI Agents on production Ojin. [On PyPI](https://pypi.org/pro
 
 ## Try it with your coding agent
 
-Give this to Claude Code, Codex or any coding agent that can run a shell and a browser. It needs nothing outside this repo. You fill in `.env` yourself, locally: the prompt never asks for your keys, and the agent only checks that the variable names are set. It smoke-tests in headless Chromium, then opens a live session in your own browser and leaves it running until you say "done". It starts new VideoSDK rooms and paid sessions while it runs.
+Give this to Claude Code, Codex or any coding agent that can run a shell on your machine. It needs nothing outside this repo. You fill in `.env` yourself, locally: the prompt never asks for your keys, and the agent only checks that the variable names are set. It starts the example and opens the live avatar in your own browser, then leaves it running until you say "done". It starts a new VideoSDK room and paid sessions while it runs.
 
 <details>
 <summary>Show the prompt (copy it with the button)</summary>
 
 ```text
-Set up and smoke-test the Ojin avatar example in https://github.com/ojinai/videosdk-plugins-ojin on this macOS or Linux machine, then
-start it again and open it in my own browser so I can talk to the avatar. Rules: never request, read, print, echo, log or commit any secret value, and never print or share the playground link or agent.log (they hold a token).
-1. Prerequisites: stop, and tell me how to install it, if `uv --version` fails (https://docs.astral.sh/uv/; uv fetches Python 3.12 itself) or there is
-   no headless Chromium or browser tool. Ask me which provider path I use: "openai" (an OpenAI key) or "openrouter" (OpenRouter, Deepgram and ElevenLabs keys).
+Set up the Ojin avatar example in https://github.com/ojinai/videosdk-plugins-ojin on this macOS or Linux machine, start it and open it in my own
+browser so I can talk to the avatar. Rules: never request, read, print, echo, log or commit any secret value, and never print or share the playground link or agent.log (they hold a token).
+1. Prerequisites: stop, and tell me how to install it, if `uv --version` fails (https://docs.astral.sh/uv/; uv fetches Python 3.12 itself). Ask me which provider path I use:
+   "openai" (an OpenAI key) or "openrouter" (OpenRouter, Deepgram and ElevenLabs keys).
 2. git clone https://github.com/ojinai/videosdk-plugins-ojin && cd videosdk-plugins-ojin
 3. Keys stay out of this conversation. Tell me to run `(umask 077; cp .env.example .env) && chmod 600 .env` myself in the clone and fill in, locally, VIDEOSDK_AUTH_TOKEN (or
    VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY), OJIN_API_KEY and OJIN_CONFIG_ID (follow the links in README section "Get your Ojin and VideoSDK credentials" to sign up and create each key; tell me which
@@ -41,24 +41,20 @@ start it again and open it in my own browser so I can talk to the avatar. Rules:
    path: `for n in <names>; do grep -Eq "^(export )?$n=[\"']?[^\"'[:space:]]" .env && echo "$n set" || echo "$n MISSING"; done`
    (for VideoSDK, either VIDEOSDK_AUTH_TOKEN or both VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY). If any is MISSING, tell me which name and wait again.
 4. `uv sync --extra example` (add `--extra example-openrouter` for the openrouter path).
-5. Check port 8000 is free (`lsof -nP -iTCP:8000 -sTCP:LISTEN` prints nothing); if not, stop and tell me. Note the time as T0, then (so no inherited setting overrides the production endpoint or the new room; examples/agent.py loads .env with override, so .env wins over exported provider and credential variables) start
+5. Check port 8000 is free (`lsof -nP -iTCP:8000 -sTCP:LISTEN` prints nothing); if not, stop and tell me. Then (so no inherited setting overrides the production endpoint or the new room; examples/agent.py loads .env with override, so .env wins over exported provider and credential variables) start
    `umask 077; env -u OJIN_WS_URL -u VIDEOSDK_ROOM_ID PYTHONUNBUFFERED=1 uv run python examples/agent.py > agent.log 2>&1 & echo $! > agent.pid` (the umask sits in the same command, so agent.log and agent.pid are readable only by you) and poll agent.log for "Interact with agent here at"
-   (70 to 110 s; give up after 180 s, record the step as failed with the log tail (no secrets), and go to step 9 to clean up). Strip ANSI codes (ESC=$(printf '\033'); sed "s/${ESC}\[[0-9;]*m//g"), extract the
-   https://playground.videosdk.live/... link into a file and never echo it (run `umask 077` in the same command that creates the file, so only you can read it).
-6. Start a second background process: `umask 077; python3 -m http.server 8000 --bind 127.0.0.1 --directory examples > /dev/null 2>&1 & echo $! > http.pid` (its output is discarded, so request lines never log a token) (from the clone root).
-7. Within 90 s of the link (the agent exits after 90 s with nobody in the room), open http://127.0.0.1:8000/viewer.html in headless Chromium started with
-   --use-fake-device-for-media-stream --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required, paste the link from the file and press Join.
-   Success: the viewer log shows a line "agent video <width>x<height>" (the first avatar frame; any size); if it has not appeared 60 s after Join, record the step as failed and go to step 9. Time to first frame = seconds from T0 to that line.
-8. Greeting proof: agent.log contains "agent output speech: Hi! I'm an Ojin avatar" (grep it; do not print anything else from the log).
-9. Cleanup (run it after the smoke test on every path, including failures, and again when I say "done"; skip what was never started): close the browser if open, then for each of http.pid and agent.pid
-   that exists, `kill $(cat <file>)` only if `ps -p $(cat <file>) -o command=` still shows agent.py or http.server (the process may already have exited and the PID been reused); wait 5 s and confirm with `kill -0` that those processes are gone and nothing listens on port 8000. Delete agent.log, agent.pid, http.pid and the link and viewer files.
-10. Only if steps 4 to 8 passed: go live for me. Repeat steps 5 and 6 (new room, new http server), then in the same command that finds the link build my viewer address in a private file
-   (`umask 077; printf 'http://127.0.0.1:8000/viewer.html?%s' "$(sed 's/^[^?]*?//' <linkfile>)" > <viewfile>`) and open it in my own browser: `open "$(cat <viewfile>)"` on macOS, `xdg-open "$(cat <viewfile>)"` on Linux, so no link is echoed (the viewer hides the link box and removes the token from the address bar once it loads). (The viewer shows the avatar's face;
-   VideoSDK's own playground link shows only an audio visualizer.) Leave both running. Tell me, without the link: click Join and allow the microphone, say hello and talk to the avatar; the agent exits
-   about 90 s after nobody is in the room; say "done" and you will run step 9. If the page did not open, tell me, and never print the link.
-11. Report now: pass or fail per step (cleanup passes only if both processes are confirmed gone), seconds from T0 to the first avatar frame, and any error
-   text (without secrets or the link); after I say "done" and step 9 has run, confirm it.
-This starts paid VideoSDK, Ojin and model-provider sessions while it runs; that is expected.
+   (70 to 110 s; give up after 180 s, tell me the log tail without secrets, and go to step 8). Strip ANSI codes (ESC=$(printf '\033'); sed "s/${ESC}\[[0-9;]*m//g"), extract the
+   https://playground.videosdk.live/... link into a private file and never echo it (run `umask 077` in the same command that creates the file).
+6. Serve the viewer: `umask 077; python3 -m http.server 8000 --bind 127.0.0.1 --directory examples > /dev/null 2>&1 & echo $! > http.pid` (output discarded, so request lines never log a token).
+7. In the same command that finds the link, build my viewer address in a private file
+   (`umask 077; printf 'http://127.0.0.1:8000/viewer.html?%s' "$(sed 's/^[^?]*?//' <linkfile>)" > <viewfile>`) and open it in my own browser:
+   `open "$(cat <viewfile>)"` on macOS, `xdg-open "$(cat <viewfile>)"` on Linux, so no link is echoed (the viewer hides the link box and removes the token from the address bar once it loads).
+   Leave both processes running. Tell me, without the link: click Join, allow the microphone, say hello and talk to the avatar; the agent exits about 90 s after nobody is in the room;
+   say "done" when finished. If the page did not open, tell me, and never print the link.
+8. Cleanup (when I say "done", and also if anything above failed; skip what was never started): for each of http.pid and agent.pid that exists, `kill $(cat <file>)` only if
+   `ps -p $(cat <file>) -o command=` still shows agent.py or http.server (the process may already have exited and the PID been reused); wait 5 s and confirm with `kill -0` that
+   those processes are gone and nothing listens on port 8000. Delete agent.log, agent.pid, http.pid and the link and viewer files, and confirm to me.
+This starts a paid VideoSDK, Ojin and model-provider session while it runs; that is expected.
 ```
 
 </details>
@@ -238,6 +234,12 @@ uv sync
 uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
 ```
+
+Headless smoke test (needs real keys; starts paid sessions): start `examples/agent.py` and serve `examples/` as in the
+Quickstart, open `viewer.html?token=...&meetingId=...` in headless Chromium started with
+`--use-fake-device-for-media-stream --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required`, press
+Join, and expect the viewer log line `agent video <width>x<height>` (the first avatar frame) and, in `agent.log`,
+`agent output speech: Hi! I'm an Ojin avatar`. Then stop both processes.
 
 ## License
 
