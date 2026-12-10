@@ -172,10 +172,6 @@ Details and source references: [DESIGN.md](DESIGN.md).
 - **macOS prints an `objc` "implemented in both" warning at import, and `nanobind: leaked ...` at shutdown.** PyAV and OpenCV each bundle FFmpeg's `libavdevice`. Both are harmless.
 - **The Ojin connection drops on a laptop.** The avatar's video stream is heavy; see [Requirements](#requirements).
 
-## Development and releasing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
 ## License
 
 BSD 2-Clause (see LICENSE).
