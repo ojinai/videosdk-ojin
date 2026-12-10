@@ -9,7 +9,7 @@ name: Release
 # Auth: PyPI Trusted Publishing (OIDC). No API tokens are stored anywhere; the
 # `publish` job mints a short-lived token that PyPI trusts. This requires a one-time
 # setup on PyPI (a trusted publisher for this repo + workflow) and a GitHub
-# Environment named `pypi` — see README, section Releasing.
+# Environment named `pypi`. It can also be run by hand (workflow_dispatch) to publish the version on `main`.
 
 on:
   push:
