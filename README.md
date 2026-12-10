@@ -12,25 +12,25 @@ pipeline = Pipeline(stt=..., llm=..., tts=..., vad=..., avatar=OjinAvatar())
 It works like VideoSDK's own Simli and Anam avatar plugins: the agent publishes the avatar's video and its
 lip-synced audio as its camera and microphone, the agent's TTS drives the face, and barge-in stops it mid-sentence.
 
-Status: community plugin, [on PyPI](https://pypi.org/project/videosdk-plugins-ojin/), and **tested only partly in a live VideoSDK
-room**: video and the greeting work, a full spoken conversation is not yet verified (see Known limits).
+Status: community plugin, [on PyPI](https://pypi.org/project/videosdk-plugins-ojin/), tested in a live VideoSDK room
+on production Ojin: video, the greeting and a spoken question answered end to end (see Known limits).
 
 ## Try it with your coding agent
 
-Give this to Claude Code, Codex or any coding agent that can run a shell and a browser. It needs nothing outside this repo. You fill in `.env` yourself, locally: the prompt never asks for your keys, and the agent only checks that the variable names are set. It starts a new VideoSDK room and paid sessions for a minute or two.
+Give this to Claude Code, Codex or any coding agent that can run a shell and a browser. It needs nothing outside this repo. You fill in `.env` yourself, locally: the prompt never asks for your keys, and the agent only checks that the variable names are set. It smoke-tests in headless Chromium, then opens a live session in your own browser and leaves it running until you say "done". It starts new VideoSDK rooms and paid sessions while it runs.
 
 <details>
 <summary>Show the prompt (copy it with the button)</summary>
 
 ```text
 Set up and smoke-test the Ojin avatar example in https://github.com/ojinai/videosdk-plugins-ojin on this macOS or Linux machine, then
-report. Rules: never request, read, print, echo, log or commit any secret value, and never print or share the playground link or agent.log (they hold a token).
+start it again and open it in my own browser so I can talk to the avatar. Rules: never request, read, print, echo, log or commit any secret value, and never print or share the playground link or agent.log (they hold a token).
 1. Prerequisites: stop, and tell me how to install it, if `uv --version` fails (https://docs.astral.sh/uv/; uv fetches Python 3.12 itself) or there is
    no headless Chromium or browser tool. Ask me which provider path I use: "openai" (an OpenAI key) or "openrouter" (OpenRouter, Deepgram and ElevenLabs keys).
 2. git clone https://github.com/ojinai/videosdk-plugins-ojin && cd videosdk-plugins-ojin
 3. Keys stay out of this conversation. Tell me to run `(umask 077; cp .env.example .env) && chmod 600 .env` myself in the clone and fill in, locally, VIDEOSDK_AUTH_TOKEN (or
-   VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY), OJIN_API_KEY and OJIN_CONFIG_ID (README section "Get your Ojin and VideoSDK credentials" says where they
-   come from), plus OPENAI_API_KEY for the openai path, or EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs, OPENROUTER_API_KEY, DEEPGRAM_API_KEY and
+   VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY), OJIN_API_KEY and OJIN_CONFIG_ID (follow the links in README section "Get your Ojin and VideoSDK credentials" to sign up and create each key; tell me which
+   keys I need), plus OPENAI_API_KEY for the openai path, or EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs, OPENROUTER_API_KEY, DEEPGRAM_API_KEY and
    ELEVENLABS_API_KEY for the openrouter path. Leave VIDEOSDK_ROOM_ID and OJIN_WS_URL empty so the example creates its own new room and uses the
    production Ojin endpoint. Wait until I say it is done. Never open, cat or print .env. Then check only that the NAMES have a value, for the names of my
    path: `for n in <names>; do grep -Eq "^(export )?$n=[\"']?[^\"'[:space:]]" .env && echo "$n set" || echo "$n MISSING"; done`
@@ -45,11 +45,15 @@ report. Rules: never request, read, print, echo, log or commit any secret value,
    --use-fake-device-for-media-stream --use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required, paste the link from the file and press Join.
    Success: the viewer log shows a line "agent video <width>x<height>" (the first avatar frame; any size); if it has not appeared 60 s after Join, record the step as failed and go to step 9. Time to first frame = seconds from T0 to that line.
 8. Greeting proof: agent.log contains "agent output speech: Hi! I'm an Ojin avatar" (grep it; do not print anything else from the log).
-9. Cleanup (run it on every path, including failures; skip what was never started): close the browser if open, then for each of http.pid and agent.pid
+9. Cleanup (run it after the smoke test on every path, including failures, and again when I say "done"; skip what was never started): close the browser if open, then for each of http.pid and agent.pid
    that exists, `kill $(cat <file>)`; wait 5 s and confirm with `kill -0` that those processes are gone and nothing listens on port 8000. Delete agent.log, agent.pid, http.pid and the link file.
-10. Report: pass or fail per step (cleanup passes only if both processes are confirmed gone), seconds from T0 to the first avatar frame, and any error
-   text (without secrets or the link).
-This starts paid VideoSDK, Ojin and model-provider sessions for a minute or two; that is expected.
+10. Only if steps 4 to 8 passed: go live for me. Repeat step 5 (new room; no viewer or http server) and, in the same command that finds the link, open it at once in my own
+   browser, since a session that sits idle about 40 s before anyone joins can be dropped: `open "$(cat <linkfile>)"` on macOS, `xdg-open "$(cat <linkfile>)"` on Linux, so the
+   link is never echoed. Leave the agent running. Tell me, without the link: allow the microphone, say hello and talk to the avatar; the agent exits about 90 s after nobody is in
+   the room; say "done" and you will run step 9. If the page did not open, tell me, and never print the link.
+11. Report now: pass or fail per step (cleanup passes only if both processes are confirmed gone), seconds from T0 to the first avatar frame, and any error
+   text (without secrets or the link); after I say "done" and step 9 has run, confirm it.
+This starts paid VideoSDK, Ojin and model-provider sessions while it runs; that is expected.
 ```
 
 </details>
@@ -194,9 +198,9 @@ face, and logs the reason.
 
 ## Known limits
 
-- **Conversation not yet shown live end to end.** Video and the greeting worked in a live room on 7 Dec 2026. An
-  earlier run heard nothing (fixed, see the next item); a later run saw the agent receiving the viewer's microphone,
-  but a full spoken conversation has not been verified.
+- **Live conversation: shown once, on production.** On 9 Dec 2026 a spoken question was answered end to end in a live
+  VideoSDK room (the agent heard the viewer's microphone, replied, and the avatar spoke with video). Lip sync was
+  fixed in 0.1.2 (see CHANGELOG). Longer sessions and other provider paths have had less testing.
 - **Importing the plugin caps VideoSDK's WebRTC (vsaiortc) DTLS at 1.2, process-wide.** With `cryptography` 51
   (OpenSSL 4.1) vsaiortc's DTLS client sends a 1.6 kB DTLS 1.3 ClientHello and its handshake never completes. The agent
   is the DTLS client only on its *receive* transport, so it speaks and shows video but never hears anyone. This hits
