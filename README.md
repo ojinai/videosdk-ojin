@@ -86,13 +86,13 @@ browser so I can talk to the avatar. Rules: never request, read, print, echo, lo
    `umask 077; env -u OJIN_WS_URL -u VIDEOSDK_ROOM_ID PYTHONUNBUFFERED=1 uv run python examples/agent.py > agent.log 2>&1 & echo $! > agent.pid` (the umask sits in the same command, so agent.log and agent.pid are readable only by you) and poll agent.log for "Interact with agent here at"
    (70 to 110 s; give up after 180 s, tell me the log tail without secrets, and go to step 8). Strip ANSI codes (ESC=$(printf '\033'); sed "s/${ESC}\[[0-9;]*m//g"), extract the
    https://playground.videosdk.live/... link into a private file and never echo it (run `umask 077` in the same command that creates the file).
-6. Serve the viewer: `umask 077; python3 -m http.server 8000 --bind 127.0.0.1 --directory examples > /dev/null 2>&1 & echo $! > http.pid` (output discarded, so request lines never log a token).
+6. Serve the viewer: `umask 077; uv run python -m http.server 8000 --bind 127.0.0.1 --directory examples > /dev/null 2>&1 & echo $! > http.pid` (output discarded, so request lines never log a token).
 7. In the same command that finds the link, build my viewer address in a private file
    (`umask 077; printf 'http://127.0.0.1:8000/viewer.html?%s' "$(sed 's/^[^?]*?//' <linkfile>)" > <viewfile>`) and open it in my own browser:
    `open "$(cat <viewfile>)"` on macOS, `xdg-open "$(cat <viewfile>)"` on Linux, so no link is echoed (the viewer hides the link box and removes the token from the address bar once it loads).
    Leave both processes running. Tell me, without the link: click Join, allow the microphone, say hello and talk to the avatar; the agent exits about 90 s after nobody is in the room;
    say "done" when finished. If the page did not open, tell me, and never print the link.
-8. Cleanup (when I say "done", and also if anything above failed; skip what was never started): for each of http.pid and agent.pid that exists, `kill $(cat <file>)` only if
+8. Cleanup (when I say "done", and also if anything above failed; skip what was never started): first tell me to close the viewer tab (it stays joined to the VideoSDK room with the microphone open) and wait up to 30 s for me to confirm (carry on without it, so the paid agent never keeps running while you wait); then, for each of http.pid and agent.pid that exists, `kill $(cat <file>)` only if
    `ps -p $(cat <file>) -o command=` still shows agent.py or http.server (the process may already have exited and the PID been reused); wait 5 s and confirm with `kill -0` that
    those processes are gone and nothing listens on port 8000. Delete agent.log, agent.pid, http.pid and the link and viewer files, and confirm to me.
 This starts a paid VideoSDK, Ojin and model-provider session while it runs; that is expected.
@@ -130,14 +130,14 @@ await session.start(wait_for_participant=True, run_until_shutdown=True)
 ## Credentials
 
 - **Ojin API key:** in the [Ojin dashboard](https://ojin.ai), open **API Keys**, click **Create API Key** and copy it (shown once). See the [authentication guide](https://docs.ojin.ai/getting-started/authentication).
-- **Ojin config ID (the face/persona):** in the [dashboard](https://ojin.ai/dashboard) choose Human Portrait or Human Presence, open **Configs**, create a configuration (or copy a persona template) and copy its **Model Config ID**. Background: [Build with the Python SDK](https://docs.ojin.ai/models/build-with-python-sdk). If you cannot find these in your account, ask Ojin through [ojin.ai](https://ojin.ai).
+- **Ojin config ID (the face/persona):** in the [dashboard](https://ojin.ai/dashboard) choose Human Portrait or Human Presence, open **Configs**, create a configuration (or copy a persona template) and copy its **Model Config ID**. This is the model API's configuration ID, not the ID of a Human Agent. Background: [Build with the Python SDK](https://docs.ojin.ai/models/build-with-python-sdk). If you cannot find these in your account, ask Ojin through [ojin.ai](https://ojin.ai).
 - **VideoSDK:** an auth token, or an API key and secret, from [app.videosdk.live/api-keys](https://app.videosdk.live/api-keys) (free plan, no card). See [Authentication and tokens](https://docs.videosdk.live/ai_agents/authentication-and-token).
 - **Providers:** the OpenAI, OpenRouter, Deepgram or ElevenLabs keys for the preset you chose.
 
 ## Requirements
 
 - Python 3.12 or 3.13 (`uv` downloads 3.12 for you).
-- On a laptop, use a solid connection (about 25 Mbit/s down): the agent receives the avatar's video stream from Ojin. In production, run it on a server like any VideoSDK agent.
+- On a laptop, use a solid connection (about 25 Mbit/s down): the agent receives the avatar's video stream from Ojin. In production, deploy it like any VideoSDK agent, e.g. on [VideoSDK Agent Cloud](https://docs.videosdk.live/ai_agents/deployments/agent-cloud/introduction).
 
 ## Configuration
 
