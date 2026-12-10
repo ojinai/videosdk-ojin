@@ -130,7 +130,7 @@ await session.start(wait_for_participant=True, run_until_shutdown=True)
 ## Credentials
 
 - **Ojin API key:** in the [Ojin dashboard](https://ojin.ai), open **API Keys**, click **Create API Key** and copy it (shown once). See the [authentication guide](https://docs.ojin.ai/getting-started/authentication).
-- **Ojin config ID (the face/persona):** in the [dashboard](https://ojin.ai/dashboard) choose Human Portrait or Human Presence, open **Configs**, create a configuration (or copy a persona template) and copy its **Model Config ID**. Background: [Build with the Python SDK](https://docs.ojin.ai/models/build-with-python-sdk). If you cannot find these in your account, ask Ojin through [ojin.ai](https://ojin.ai).
+- **Ojin config ID (the face/persona):** in the [dashboard](https://ojin.ai/dashboard) choose Human Portrait or Human Presence, open **Configs**, create a configuration (or copy a persona template) and copy its **Model Config ID**. This is the model API's configuration ID, not the ID of a Human Agent. Background: [Build with the Python SDK](https://docs.ojin.ai/models/build-with-python-sdk). If you cannot find these in your account, ask Ojin through [ojin.ai](https://ojin.ai).
 - **VideoSDK:** an auth token, or an API key and secret, from [app.videosdk.live/api-keys](https://app.videosdk.live/api-keys) (free plan, no card). See [Authentication and tokens](https://docs.videosdk.live/ai_agents/authentication-and-token).
 - **Providers:** the OpenAI, OpenRouter, Deepgram or ElevenLabs keys for the preset you chose.
 
