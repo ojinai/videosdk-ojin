@@ -46,11 +46,12 @@ start it again and open it in my own browser so I can talk to the avatar. Rules:
    Success: the viewer log shows a line "agent video <width>x<height>" (the first avatar frame; any size); if it has not appeared 60 s after Join, record the step as failed and go to step 9. Time to first frame = seconds from T0 to that line.
 8. Greeting proof: agent.log contains "agent output speech: Hi! I'm an Ojin avatar" (grep it; do not print anything else from the log).
 9. Cleanup (run it after the smoke test on every path, including failures, and again when I say "done"; skip what was never started): close the browser if open, then for each of http.pid and agent.pid
-   that exists, `kill $(cat <file>)`; wait 5 s and confirm with `kill -0` that those processes are gone and nothing listens on port 8000. Delete agent.log, agent.pid, http.pid and the link file.
-10. Only if steps 4 to 8 passed: go live for me. Repeat step 5 (new room; no viewer or http server) and, in the same command that finds the link, open it at once in my own
-   browser, since a session that sits idle about 40 s before anyone joins can be dropped: `open "$(cat <linkfile>)"` on macOS, `xdg-open "$(cat <linkfile>)"` on Linux, so the
-   link is never echoed. Leave the agent running. Tell me, without the link: allow the microphone, say hello and talk to the avatar; the agent exits about 90 s after nobody is in
-   the room; say "done" and you will run step 9. If the page did not open, tell me, and never print the link.
+   that exists, `kill $(cat <file>)`; wait 5 s and confirm with `kill -0` that those processes are gone and nothing listens on port 8000. Delete agent.log, agent.pid, http.pid and the link and viewer files.
+10. Only if steps 4 to 8 passed: go live for me. Repeat steps 5 and 6 (new room, new http server), then in the same command that finds the link build my viewer address in a private file
+   (`umask 077; printf 'http://127.0.0.1:8000/viewer.html?%s' "$(sed 's/^[^?]*?//' <linkfile>)" > <viewfile>`) and open it at once in my own browser, since a session that sits idle
+   about 40 s before anyone joins can be dropped: `open "$(cat <viewfile>)"` on macOS, `xdg-open "$(cat <viewfile>)"` on Linux, so no link is echoed. (The viewer shows the avatar's face;
+   VideoSDK's own playground link shows only an audio visualizer.) Leave both running. Tell me, without the link: click Join and allow the microphone, say hello and talk to the avatar; the agent exits
+   about 90 s after nobody is in the room; say "done" and you will run step 9. If the page did not open, tell me, and never print the link.
 11. Report now: pass or fail per step (cleanup passes only if both processes are confirmed gone), seconds from T0 to the first avatar frame, and any error
    text (without secrets or the link); after I say "done" and step 9 has run, confirm it.
 This starts paid VideoSDK, Ojin and model-provider sessions while it runs; that is expected.
