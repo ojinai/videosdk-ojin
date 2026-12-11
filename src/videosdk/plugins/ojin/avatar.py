@@ -48,9 +48,10 @@ class OjinAvatar:
     (the default is a compromise between the two models, see the README; use 0 to publish frames as they
     arrive).
 
-    ``video_bitrate_kbps`` is the VP8/H.264 bitrate the agent's video track starts at (it may then drop to
-    half of it). The default, 2500, avoids the soft picture at the start of each reply; 0 keeps vsaiortc's
-    own 500 kbit/s start. It is a process-wide setting of vsaiortc, applied when the avatar connects.
+    ``video_bitrate_kbps`` is the VP8/H.264 bitrate the agent's video track starts at and may reach
+    (congestion control can still lower it, down to 300 kbit/s or less). The default, 2500, avoids the soft
+    picture at the start of each reply; 0 keeps vsaiortc's own 500 kbit/s start. It is a process-wide setting
+    of vsaiortc, applied when the avatar connects.
 
     Note: this class deliberately has no ``participant_id`` attribute; VideoSDK
     treats objects that have one as a separate avatar-server participant.

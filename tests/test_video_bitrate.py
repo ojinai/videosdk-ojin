@@ -25,12 +25,13 @@ def test_default_is_2_5_mbit():
 
 def test_set_video_bitrate_moves_the_whole_vp8_range():
     assert set_video_bitrate(2500) is True
-    assert (vpx.DEFAULT_BITRATE, vpx.MIN_BITRATE, vpx.MAX_BITRATE) == (2_500_000, 1_250_000, 2_500_000)
+    assert (vpx.DEFAULT_BITRATE, vpx.MIN_BITRATE, vpx.MAX_BITRATE) == (2_500_000, 250_000, 2_500_000)
 
 
 def test_set_video_bitrate_also_covers_h264():
+    h264_min = min(h264.MIN_BITRATE, 300_000)
     set_video_bitrate(3000)
-    assert (h264.DEFAULT_BITRATE, h264.MIN_BITRATE, h264.MAX_BITRATE) == (3_000_000, 1_500_000, 3_000_000)
+    assert (h264.DEFAULT_BITRATE, h264.MIN_BITRATE, h264.MAX_BITRATE) == (3_000_000, h264_min, 3_000_000)
 
 
 @pytest.mark.parametrize("off", [0, None])
@@ -60,3 +61,13 @@ async def test_connect_with_zero_keeps_library_defaults(make_client):
     await a.connect()
     assert vpx.DEFAULT_BITRATE == before
     await a.aclose()
+
+
+def test_minimum_stays_low_so_the_encoder_can_back_off():
+    set_video_bitrate(2500)
+    assert vpx.MIN_BITRATE <= 300_000 < vpx.DEFAULT_BITRATE
+
+
+def test_minimum_never_exceeds_a_small_target():
+    set_video_bitrate(200)
+    assert vpx.MIN_BITRATE <= 200_000 and vpx.MAX_BITRATE == 200_000
