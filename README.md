@@ -167,19 +167,17 @@ await session.start(wait_for_participant=True, run_until_shutdown=True)
 
 ## Low-latency recipe
 
-Most of the time between the end of your speech and the avatar's first word is in the pipeline, not in Ojin. The settings that mattered, measured on a hosted demo (Human Presence, VideoSDK, production Ojin; time from the end of the user's speech to the first avatar audio, median):
+Most of the time between the end of your speech and the avatar's first word is in the pipeline, not in Ojin. These settings mattered, measured on a hosted demo (Human Presence, VideoSDK, production Ojin; time from the end of the user's speech to the first avatar audio):
 
 | Setting | Why |
 |---|---|
 | End-of-utterance wait `EOUConfig(min_max_speech_wait_timeout=[0.2, 0.8])` | VideoSDK's default minimum wait is 0.5 s; 0.2 s saves 0.3 s per reply (a longer pause still waits up to the max) |
-| A fast LLM | first-token time dominates; use a small, fast model, no reasoning mode, short answers (`max_completion_tokens` about 150) |
-| ElevenLabs flash with streaming | `ElevenLabsTTS(model="eleven_flash_v2_5", enable_streaming=True)` (both are the plugin's defaults), `response_format="pcm_24000"` |
+| A fast LLM, for example a Qwen model on Cerebras through OpenRouter | first-token time dominates: no reasoning mode, short answers (`max_completion_tokens` about 150) |
+| ElevenLabs flash with streaming | `ElevenLabsTTS(model="eleven_flash_v2_5", enable_streaming=True, response_format="pcm_24000")` (the model and streaming are the plugin's defaults) |
+| Deepgram `nova-3` speech-to-text | what the numbers below were measured with |
 | Same region | run the agent near VideoSDK, Ojin and your model providers |
 
-Measured before and after on the demo: 3.46 s down to about 2.6 s.
-
-<!-- TODO(release 0.1.4): fold in the demo agent's results here before marking the PR ready:
-     streaming STT (Deepgram Flux), preemptive generation, avatar audio batch size, final numbers. -->
+Measured on that demo: median about 2.6 s, down from about 3.5 s with the defaults. Deepgram Flux (`DeepgramSTTV2`, with preemptive generation) is being evaluated and is not part of these numbers.
 
 ## How it works
 
