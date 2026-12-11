@@ -3,7 +3,7 @@
 ## 0.1.4
 
 - Video quality: new `OjinAvatar(video_bitrate_kbps=2500)`. vsaiortc's VP8 encoder started at 500 kbit/s and could only move between 250 kbit/s and 1.5 Mbit/s, so every reply began soft (quantiser 92, then 17 to 27). The track now starts at 2.5 Mbit/s (range 1.25 to 2.5). Process-wide; `0` keeps the old behaviour.
-- Lip sync: the default `video_delay_s` goes from 0.15 s to 0.03 s. Measurements of 11 Dec 2026 show the best value depends on the face model: Human Presence is best at 0 (picture still 55 to 90 ms late), Human Portrait near 0.075 s, so 0.15 s was late for both. The plugin does not know the model, so the default is a compromise inside the tolerance of both; the README says what to set per model. Set `video_delay_s=0.15` to get the old behaviour.
+- Lip sync: the default `video_delay_s` goes from 0.15 s to 0.03 s. Measurements of 11 Dec 2026 show the best value depends on the face model: Human Presence is best at 0 (picture still 55 to 90 ms late), Human Portrait near 0.075 s, so 0.15 s was later than the best value for both. The plugin does not know the model, so the default is a compromise inside the tolerance of both; the README says what to set per model. Set `video_delay_s=0.15` to get the old behaviour.
 - Docs: start-of-session sync (do not speak in the first 5 to 6 s), a low-latency recipe, the example waits 6 s before greeting and uses a 0.2 s end-of-utterance wait.
 
 ## 0.1.3
