@@ -37,10 +37,13 @@ UNDERRUN_GRACE_S = 0.25
 QUIET_RMS = 100.0
 # Lip sync: Ojin delivers a frame's audio and picture together, but the picture is sent as soon as it
 # arrives while the audio waits in OjinAudioTrack's buffer (<= one 40 ms tick plus the 20 ms framing) and
-# then in the receiver's larger audio jitter buffer. Measured on production through VideoSDK (Chrome
-# receiver, 9 Dec 2026): the picture was 175 to 243 ms early; with a 0.2 s hold it was 61 and 106 ms late,
-# so the default is 0.15 s (about 0.2 s of lead less the small overshoot).
-DEFAULT_VIDEO_DELAY_S = 0.15
+# then in the receiver's larger audio jitter buffer. How much that is differs by face model and by
+# measurement (Chrome receiver through VideoSDK): 9 Dec 2026, one face, the picture 175 ms early with no hold
+# and level near 0.16 s; 11 Dec 2026, Portrait best near 0.075 s, Presence best at 0 (about 55 to 90 ms late
+# even then). People tolerate the picture about 45 ms early but about 125 ms late (ITU-R BT.1359), so the
+# default is a little above 0 (Presence inside that window, Portrait at its early edge); set 0.075 for
+# Portrait, 0 for Presence.
+DEFAULT_VIDEO_DELAY_S = 0.03
 
 
 class OjinAudioTrack(CustomAudioTrack):

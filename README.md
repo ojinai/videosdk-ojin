@@ -17,7 +17,7 @@ Needs macOS or Linux, [`uv`](https://docs.astral.sh/uv/), and a browser with a m
 1. Clone the repo:
 
    ```bash
-   git clone https://github.com/ojinai/videosdk-plugins-ojin && cd videosdk-plugins-ojin
+   git clone https://github.com/ojinai/videosdk-ojin && cd videosdk-ojin
    ```
 
 2. Create your private `.env` and fill in the keys ([where to get them](#credentials)):
@@ -56,7 +56,7 @@ The example needs speech-to-text, an LLM and text-to-speech. Pick one preset in 
 | Preset | `.env` | Install |
 |---|---|---|
 | OpenAI (default) | `OPENAI_API_KEY` | `uv sync --extra example` |
-| OpenRouter + Deepgram + ElevenLabs | `EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs`, `OPENROUTER_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY` (optional: `OPENROUTER_MODEL`, default `openai/gpt-4o-mini`; `ELEVENLABS_VOICE_ID`) | `uv sync --extra example --extra example-openrouter` |
+| OpenRouter + Deepgram + ElevenLabs | `EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs`, `OPENROUTER_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY` (optional: `OPENROUTER_MODEL`, default `qwen/qwen3.8-27b`; `OPENROUTER_PROVIDER`, default `cerebras`; `ELEVENLABS_VOICE_ID`) | `uv sync --extra example --extra example-openrouter` |
 
 Any VideoSDK STT/LLM/TTS plugin works; these are the two presets in the example.
 
@@ -69,11 +69,11 @@ You fill in `.env` yourself, so the agent never sees your keys. It starts a new 
 <summary>Show the prompt (copy it with the button)</summary>
 
 ```text
-Set up the Ojin avatar example in https://github.com/ojinai/videosdk-plugins-ojin on this macOS or Linux machine, start it and open it in my own
+Set up the Ojin avatar example in https://github.com/ojinai/videosdk-ojin on this macOS or Linux machine, start it and open it in my own
 browser so I can talk to the avatar. Rules: never request, read, print, echo, log or commit any secret value, and never print or share the playground link or agent.log (they hold a token).
 1. Prerequisites: stop, and tell me how to install it, if `uv --version` fails (https://docs.astral.sh/uv/; uv fetches Python 3.12 itself). Ask me which provider path I use:
    "openai" (an OpenAI key) or "openrouter" (OpenRouter, Deepgram and ElevenLabs keys).
-2. git clone https://github.com/ojinai/videosdk-plugins-ojin && cd videosdk-plugins-ojin
+2. git clone https://github.com/ojinai/videosdk-ojin && cd videosdk-ojin
 3. Keys stay out of this conversation. Tell me to run `(umask 077; cp .env.example .env) && chmod 600 .env` myself in the clone and fill in, locally, VIDEOSDK_AUTH_TOKEN (or
    VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY), OJIN_API_KEY and OJIN_CONFIG_ID (follow the links in README section "Credentials" to sign up and create each key; tell me which
    keys I need), plus OPENAI_API_KEY for the openai path, or EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs, OPENROUTER_API_KEY, DEEPGRAM_API_KEY and
@@ -149,6 +149,35 @@ await session.start(wait_for_participant=True, run_until_shutdown=True)
 | `input_sample_rate`, `input_channels` | | 24000, 1 (what VideoSDK's TTS track passes to avatars) |
 | `session_ready_timeout` | | 30 s |
 | `stv_config` | | `ojin.stv.STVConfig()` |
+| `video_delay_s` | | 0.03 s: how long each picture is held so it meets its audio (see [Lip sync](#lip-sync-and-picture-quality)) |
+| `video_bitrate_kbps` | | 2500: the bitrate the video track starts at (0 keeps vsaiortc's 500 kbit/s start) |
+
+## Lip sync and picture quality
+
+- **Picture delay (`video_delay_s`).** Ojin sends a frame's audio and picture together, but the picture is published at once while the audio waits in a small buffer, so the picture can arrive early. The best hold depends on the face model, and the plugin cannot tell which one your config ID is:
+
+  | Face model | Best `video_delay_s` | Measured (Chrome receiver through VideoSDK, 11 Dec 2026) |
+  |---|---|---|
+  | Human Presence | `0` | picture about 55 to 90 ms late even at 0 |
+  | Human Portrait | `0.075` | zero offset near 75 ms |
+
+  The default, `0.03`, is a compromise that keeps both inside what people tolerate (picture up to about 45 ms early or 125 ms late). Set the value for your model: `OjinAvatar(video_delay_s=0)` for Presence, `0.075` for Portrait. Measurements vary by about 40 ms from run to run, so judge by eye in your own receiver.
+- **Picture quality (`video_bitrate_kbps`).** VideoSDK agents publish VP8 through vsaiortc, whose encoder starts at 500 kbit/s and may only move between 250 kbit/s and 1.5 Mbit/s. A talking face is hard content for that, so each reply started soft (quantiser about 92 at speech start, 17 to 27 once it caught up). The plugin now starts the encoder at 2.5 Mbit/s and lets it reach 2.5 Mbit/s; the minimum stays low (the library's 250 kbit/s), so a weaker connection can still pull the rate down. This is a process-wide vsaiortc setting, applied when the avatar connects. Pass `video_bitrate_kbps=0` to keep the library default, or another value for a different budget; it needs a receiver with the bandwidth.
+- **Start of the session.** The receiver cannot line audio and video up until it has received RTCP sender reports for both, about 5 s after the first audio. Do not have the agent speak in the first 5 to 6 s after the visitor joins, or the first words are off. `examples/agent.py` waits `GREETING_DELAY_S = 6.5` before its greeting.
+
+## Low-latency recipe
+
+Most of the time between the end of your speech and the avatar's first word is in the pipeline, not in Ojin. These settings mattered, measured on a hosted demo (Human Presence, VideoSDK, production Ojin; time from the end of the user's speech to the first avatar audio):
+
+| Setting | Why |
+|---|---|
+| End-of-utterance wait `EOUConfig(min_max_speech_wait_timeout=[0.2, 0.5])` | VideoSDK's default minimum wait is 0.5 s; 0.2 s saves 0.3 s per reply (a longer pause still waits up to the max, 0.5 s here) |
+| A fast LLM, for example a Qwen model on Cerebras through OpenRouter | first-token time dominates: no reasoning mode, short answers (`max_completion_tokens` about 150) |
+| ElevenLabs flash with streaming | `ElevenLabsTTS(model="eleven_flash_v2_5", enable_streaming=True, response_format="pcm_24000")` (the model and streaming are the plugin's defaults) |
+| Deepgram `nova-3` speech-to-text | what the numbers below were measured with |
+| Same region | run the agent near VideoSDK, Ojin and your model providers |
+
+Measured on that demo: median about 2.6 s, down from about 3.5 s with the defaults. Deepgram Flux (`DeepgramSTTV2`, with preemptive generation) is being evaluated and is not part of these numbers.
 
 ## How it works
 

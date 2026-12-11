@@ -29,7 +29,7 @@ def test_openrouter_providers(monkeypatch):
     monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
     stt, llm, tts = load_example().build_providers("openrouter-deepgram-elevenlabs")
     assert type(stt).__name__ == "DeepgramSTT"
-    assert llm.model == "openai/gpt-4o-mini"
+    assert llm.model == "qwen/qwen3.8-27b"
     assert tts.response_format == "pcm_24000"
     assert tts.voice == "voice123"
 
