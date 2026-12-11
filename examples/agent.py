@@ -16,17 +16,24 @@ needs OPENROUTER_API_KEY, DEEPGRAM_API_KEY, ELEVENLABS_API_KEY instead of OPENAI
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 
 from dotenv import load_dotenv
-from videosdk.agents import Agent, AgentSession, JobContext, Pipeline, RoomOptions, WorkerJob
+from videosdk.agents import Agent, AgentSession, EOUConfig, JobContext, Pipeline, RoomOptions, WorkerJob
 from videosdk.plugins.ojin import OjinAvatar
 from videosdk.plugins.openai import OpenAILLM, OpenAISTT, OpenAITTS
 from videosdk.plugins.silero import SileroVAD
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 load_dotenv(override=True)
+
+
+# The receiver cannot line the picture up with the voice until it has seen RTCP sender reports for both
+# tracks, about 5 s after the first audio. The first words of an agent that speaks right away are therefore
+# off: let the viewer settle before the greeting (0 to greet at once).
+GREETING_DELAY_S = 6.0
 
 
 class AvatarAgent(Agent):
@@ -39,6 +46,7 @@ class AvatarAgent(Agent):
         )
 
     async def on_enter(self) -> None:
+        await asyncio.sleep(GREETING_DELAY_S)
         await self.session.say("Hi! I'm an Ojin avatar on VideoSDK. What would you like to talk about?")
 
     async def on_exit(self) -> None:
@@ -79,7 +87,11 @@ async def start_session(context: JobContext) -> None:
         llm=llm,
         tts=tts,
         vad=SileroVAD(),
-        avatar=OjinAvatar(),  # reads OJIN_API_KEY, OJIN_CONFIG_ID, optional OJIN_WS_URL
+        # End-of-turn wait: 0.2 s after you stop (VideoSDK's default is 0.5 s) saves 0.3 s per reply.
+        eou_config=EOUConfig(min_max_speech_wait_timeout=[0.2, 0.8]),
+        # Reads OJIN_API_KEY, OJIN_CONFIG_ID, optional OJIN_WS_URL. Defaults: video_bitrate_kbps=2500,
+        # video_delay_s=0.03 (0.075 suits Portrait, 0 suits Presence; see the README).
+        avatar=OjinAvatar(),
     )
     session = AgentSession(agent=AvatarAgent(), pipeline=pipeline)
     await session.start(wait_for_participant=True, run_until_shutdown=True)

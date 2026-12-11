@@ -444,3 +444,10 @@ async def test_video_delay_option_reaches_the_track():
     assert OjinAvatar(api_key="k", config_id="c", video_delay_s=0.1)._video_delay_s == 0.1
     with pytest.raises(ValueError):
         OjinAvatar(api_key="k", config_id="c", video_delay_s=-1)
+
+
+def test_default_video_delay_is_small_and_sits_between_the_model_optima():
+    from videosdk.plugins.ojin.tracks import DEFAULT_VIDEO_DELAY_S
+
+    assert 0 < DEFAULT_VIDEO_DELAY_S < 0.075  # Presence best at 0, Portrait best near 0.075 s
+    assert OjinAvatar(api_key="k", config_id="c", video_delay_s=0)._video_delay_s == 0

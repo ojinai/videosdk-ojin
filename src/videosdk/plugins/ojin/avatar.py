@@ -15,6 +15,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
+from ._video import DEFAULT_VIDEO_BITRATE_KBPS, set_video_bitrate
 from .tracks import DEFAULT_VIDEO_DELAY_S, OjinAudioTrack, OjinVideoTrack
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,12 @@ class OjinAvatar:
     ``OJIN_WS_URL`` to override the Ojin endpoint.
 
     ``video_delay_s`` holds each picture this long before it is published, so it meets its audio
-    (the default was measured through VideoSDK in Chrome; use 0 to publish frames as they arrive).
+    (the default is a compromise between the two models, see the README; use 0 to publish frames as they
+    arrive).
+
+    ``video_bitrate_kbps`` is the VP8/H.264 bitrate the agent's video track starts at (it may then drop to
+    half of it). The default, 2500, avoids the soft picture at the start of each reply; 0 keeps vsaiortc's
+    own 500 kbit/s start. It is a process-wide setting of vsaiortc, applied when the avatar connects.
 
     Note: this class deliberately has no ``participant_id`` attribute; VideoSDK
     treats objects that have one as a separate avatar-server participant.
@@ -61,6 +67,7 @@ class OjinAvatar:
         session_ready_timeout: float = DEFAULT_SESSION_READY_TIMEOUT,
         stv_config: Any | None = None,
         video_delay_s: float = DEFAULT_VIDEO_DELAY_S,
+        video_bitrate_kbps: int = DEFAULT_VIDEO_BITRATE_KBPS,
         client_factory: Callable[..., Any] | None = None,
     ) -> None:
         self._api_key = api_key or os.getenv("OJIN_API_KEY")
@@ -77,6 +84,9 @@ class OjinAvatar:
         if video_delay_s < 0:
             raise ValueError("video_delay_s must be >= 0")
         self._video_delay_s = float(video_delay_s)
+        if video_bitrate_kbps < 0:
+            raise ValueError("video_bitrate_kbps must be >= 0")
+        self._video_bitrate_kbps = int(video_bitrate_kbps)
         self._client_factory = client_factory
 
         self.audio_track: OjinAudioTrack | None = None
@@ -124,6 +134,7 @@ class OjinAvatar:
         if self._stv_config is not None:
             kwargs["config"] = self._stv_config
 
+        set_video_bitrate(self._video_bitrate_kbps)
         self.audio_track = OjinAudioTrack()
         self.video_track = OjinVideoTrack(delay_s=self._video_delay_s)
         client = factory(

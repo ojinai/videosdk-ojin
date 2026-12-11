@@ -149,6 +149,37 @@ await session.start(wait_for_participant=True, run_until_shutdown=True)
 | `input_sample_rate`, `input_channels` | | 24000, 1 (what VideoSDK's TTS track passes to avatars) |
 | `session_ready_timeout` | | 30 s |
 | `stv_config` | | `ojin.stv.STVConfig()` |
+| `video_delay_s` | | 0.03 s: how long each picture is held so it meets its audio (see [Lip sync](#lip-sync-and-picture-quality)) |
+| `video_bitrate_kbps` | | 2500: the bitrate the video track starts at (0 keeps vsaiortc's 500 kbit/s start) |
+
+## Lip sync and picture quality
+
+- **Picture delay (`video_delay_s`).** Ojin sends a frame's audio and picture together, but the picture is published at once while the audio waits in a small buffer, so the picture can arrive early. The best hold depends on the face model, and the plugin cannot tell which one your config ID is:
+
+  | Face model | Best `video_delay_s` | Measured (Chrome receiver through VideoSDK, 11 Dec 2026) |
+  |---|---|---|
+  | Human Presence | `0` | picture about 55 to 90 ms late even at 0 |
+  | Human Portrait | `0.075` | zero offset near 75 ms |
+
+  The default, `0.03`, is a compromise that keeps both inside what people tolerate (picture up to about 45 ms early or 125 ms late). Set the value for your model: `OjinAvatar(video_delay_s=0)` for Presence, `0.075` for Portrait. Measurements vary by about 40 ms from run to run, so judge by eye in your own receiver.
+- **Picture quality (`video_bitrate_kbps`).** VideoSDK agents publish VP8 through vsaiortc, whose encoder starts at 500 kbit/s and may only move between 250 kbit/s and 1.5 Mbit/s. A talking face is hard content for that, so each reply started soft (quantiser about 92 at speech start, 17 to 27 once it caught up). The plugin now starts the encoder at 2.5 Mbit/s (range 1.25 to 2.5 Mbit/s). This is a process-wide vsaiortc setting, applied when the avatar connects. Pass `video_bitrate_kbps=0` to keep the library default, or another value for a different budget; it needs a receiver with the bandwidth.
+- **Start of the session.** The receiver cannot line audio and video up until it has received RTCP sender reports for both, about 5 s after the first audio. Do not have the agent speak in the first 5 to 6 s after the visitor joins, or the first words are off. `examples/agent.py` waits `GREETING_DELAY_S = 6` before its greeting.
+
+## Low-latency recipe
+
+Most of the time between the end of your speech and the avatar's first word is in the pipeline, not in Ojin. The settings that mattered, measured on a hosted demo (Human Presence, VideoSDK, production Ojin; time from the end of the user's speech to the first avatar audio, median):
+
+| Setting | Why |
+|---|---|
+| End-of-utterance wait `EOUConfig(min_max_speech_wait_timeout=[0.2, 0.8])` | VideoSDK's default minimum wait is 0.5 s; 0.2 s saves 0.3 s per reply (a longer pause still waits up to the max) |
+| A fast LLM | first-token time dominates; use a small, fast model, no reasoning mode, short answers (`max_completion_tokens` about 150) |
+| ElevenLabs flash with streaming | `ElevenLabsTTS(model="eleven_flash_v2_5", enable_streaming=True)` (both are the plugin's defaults), `response_format="pcm_24000"` |
+| Same region | run the agent near VideoSDK, Ojin and your model providers |
+
+Measured before and after on the demo: 3.46 s down to about 2.6 s.
+
+<!-- TODO(release 0.1.4): fold in the demo agent's results here before marking the PR ready:
+     streaming STT (Deepgram Flux), preemptive generation, avatar audio batch size, final numbers. -->
 
 ## How it works
 
