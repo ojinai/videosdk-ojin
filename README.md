@@ -17,7 +17,7 @@ Needs macOS or Linux, [`uv`](https://docs.astral.sh/uv/), and a browser with a m
 1. Clone the repo:
 
    ```bash
-   git clone https://github.com/ojinai/videosdk-plugins-ojin && cd videosdk-plugins-ojin
+   git clone https://github.com/ojinai/videosdk-ojin && cd videosdk-ojin
    ```
 
 2. Create your private `.env` and fill in the keys ([where to get them](#credentials)):
@@ -69,11 +69,11 @@ You fill in `.env` yourself, so the agent never sees your keys. It starts a new 
 <summary>Show the prompt (copy it with the button)</summary>
 
 ```text
-Set up the Ojin avatar example in https://github.com/ojinai/videosdk-plugins-ojin on this macOS or Linux machine, start it and open it in my own
+Set up the Ojin avatar example in https://github.com/ojinai/videosdk-ojin on this macOS or Linux machine, start it and open it in my own
 browser so I can talk to the avatar. Rules: never request, read, print, echo, log or commit any secret value, and never print or share the playground link or agent.log (they hold a token).
 1. Prerequisites: stop, and tell me how to install it, if `uv --version` fails (https://docs.astral.sh/uv/; uv fetches Python 3.12 itself). Ask me which provider path I use:
    "openai" (an OpenAI key) or "openrouter" (OpenRouter, Deepgram and ElevenLabs keys).
-2. git clone https://github.com/ojinai/videosdk-plugins-ojin && cd videosdk-plugins-ojin
+2. git clone https://github.com/ojinai/videosdk-ojin && cd videosdk-ojin
 3. Keys stay out of this conversation. Tell me to run `(umask 077; cp .env.example .env) && chmod 600 .env` myself in the clone and fill in, locally, VIDEOSDK_AUTH_TOKEN (or
    VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY), OJIN_API_KEY and OJIN_CONFIG_ID (follow the links in README section "Credentials" to sign up and create each key; tell me which
    keys I need), plus OPENAI_API_KEY for the openai path, or EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs, OPENROUTER_API_KEY, DEEPGRAM_API_KEY and
