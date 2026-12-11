@@ -26,7 +26,7 @@ dependencies = [
 [project.urls]
 Ojin = "https://ojin.ai"
 Documentation = "https://docs.ojin.ai"
-Repository = "https://github.com/ojinai/videosdk-ojin"
+Repository = "https://github.com/ojinai/videosdk-plugins-ojin"
 
 [project.optional-dependencies]
 # Only for examples/agent.py
