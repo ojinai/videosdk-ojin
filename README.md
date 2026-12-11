@@ -56,7 +56,7 @@ The example needs speech-to-text, an LLM and text-to-speech. Pick one preset in 
 | Preset | `.env` | Install |
 |---|---|---|
 | OpenAI (default) | `OPENAI_API_KEY` | `uv sync --extra example` |
-| OpenRouter + Deepgram + ElevenLabs | `EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs`, `OPENROUTER_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY` (optional: `OPENROUTER_MODEL`, default `openai/gpt-4o-mini`; `ELEVENLABS_VOICE_ID`) | `uv sync --extra example --extra example-openrouter` |
+| OpenRouter + Deepgram + ElevenLabs | `EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs`, `OPENROUTER_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY` (optional: `OPENROUTER_MODEL`, default `qwen/qwen3.8-27b`; `OPENROUTER_PROVIDER`, default `cerebras`; `ELEVENLABS_VOICE_ID`) | `uv sync --extra example --extra example-openrouter` |
 
 Any VideoSDK STT/LLM/TTS plugin works; these are the two presets in the example.
 
@@ -163,7 +163,7 @@ await session.start(wait_for_participant=True, run_until_shutdown=True)
 
   The default, `0.03`, is a compromise that keeps both inside what people tolerate (picture up to about 45 ms early or 125 ms late). Set the value for your model: `OjinAvatar(video_delay_s=0)` for Presence, `0.075` for Portrait. Measurements vary by about 40 ms from run to run, so judge by eye in your own receiver.
 - **Picture quality (`video_bitrate_kbps`).** VideoSDK agents publish VP8 through vsaiortc, whose encoder starts at 500 kbit/s and may only move between 250 kbit/s and 1.5 Mbit/s. A talking face is hard content for that, so each reply started soft (quantiser about 92 at speech start, 17 to 27 once it caught up). The plugin now starts the encoder at 2.5 Mbit/s and lets it reach 2.5 Mbit/s; the minimum stays low (the library's 250 kbit/s), so a weaker connection can still pull the rate down. This is a process-wide vsaiortc setting, applied when the avatar connects. Pass `video_bitrate_kbps=0` to keep the library default, or another value for a different budget; it needs a receiver with the bandwidth.
-- **Start of the session.** The receiver cannot line audio and video up until it has received RTCP sender reports for both, about 5 s after the first audio. Do not have the agent speak in the first 5 to 6 s after the visitor joins, or the first words are off. `examples/agent.py` waits `GREETING_DELAY_S = 6` before its greeting.
+- **Start of the session.** The receiver cannot line audio and video up until it has received RTCP sender reports for both, about 5 s after the first audio. Do not have the agent speak in the first 5 to 6 s after the visitor joins, or the first words are off. `examples/agent.py` waits `GREETING_DELAY_S = 6.5` before its greeting.
 
 ## Low-latency recipe
 
@@ -171,7 +171,7 @@ Most of the time between the end of your speech and the avatar's first word is i
 
 | Setting | Why |
 |---|---|
-| End-of-utterance wait `EOUConfig(min_max_speech_wait_timeout=[0.2, 0.8])` | VideoSDK's default minimum wait is 0.5 s; 0.2 s saves 0.3 s per reply (a longer pause still waits up to the max) |
+| End-of-utterance wait `EOUConfig(min_max_speech_wait_timeout=[0.2, 0.5])` | VideoSDK's default minimum wait is 0.5 s; 0.2 s saves 0.3 s per reply (a longer pause still waits up to the max, 0.5 s here) |
 | A fast LLM, for example a Qwen model on Cerebras through OpenRouter | first-token time dominates: no reasoning mode, short answers (`max_completion_tokens` about 150) |
 | ElevenLabs flash with streaming | `ElevenLabsTTS(model="eleven_flash_v2_5", enable_streaming=True, response_format="pcm_24000")` (the model and streaming are the plugin's defaults) |
 | Deepgram `nova-3` speech-to-text | what the numbers below were measured with |
