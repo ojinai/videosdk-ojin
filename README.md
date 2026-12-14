@@ -97,7 +97,7 @@ The example needs speech-to-text, an LLM and text-to-speech. Pick one preset in 
 | Preset | `.env` | Install |
 |---|---|---|
 | OpenAI (default) | `OPENAI_API_KEY` | `uv sync --extra example` |
-| OpenRouter + Deepgram + ElevenLabs | `EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs`, `OPENROUTER_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY` (optional: `OPENROUTER_MODEL`, default `openai/gpt-4o-mini`; `ELEVENLABS_VOICE_ID`) | `uv sync --extra example --extra example-openrouter` |
+| OpenRouter + Deepgram + ElevenLabs | `EXAMPLE_PROVIDERS=openrouter-deepgram-elevenlabs`, `OPENROUTER_API_KEY`, `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY` (optional: `OPENROUTER_MODEL`, default `qwen/qwen3.8-27b`; `OPENROUTER_PROVIDER`, default `cerebras`; `ELEVENLABS_VOICE_ID`) | `uv sync --extra example --extra example-openrouter` |
 
 Any VideoSDK STT/LLM/TTS plugin works; these are the two presets in the example.
 
@@ -150,13 +150,54 @@ await session.start(wait_for_participant=True, run_until_shutdown=True)
 | `input_sample_rate`, `input_channels` | | 24000, 1 (what VideoSDK's TTS track passes to avatars) |
 | `session_ready_timeout` | | 30 s |
 | `stv_config` | | `ojin.stv.STVConfig()` |
+| `video_delay_s` | | 0.03 s: how long each picture is held so it meets its audio (see [Lip sync](#lip-sync-and-picture-quality)) |
+| `video_bitrate_kbps` | | 2500: the bitrate the video track starts at (0 keeps vsaiortc's 500 kbit/s start) |
+| `reconnect` | | `False`: open a new Ojin session when the connection drops (see [Connection drops](#connection-drops-and-reconnect)) |
+| `reconnect_backoff_s` | | `(0.5, 1.0, 2.0)`: the wait before each attempt, so 3 attempts |
+| `watchdog_interval_s` | | 0.5 s: how often the plugin checks that the socket is open |
+| `pong_timeout_s` | | 4 s: no answer to the plugin's own ping (sent every 2 s) for this long means the connection is dead; 0 turns the ping off |
+
+## Lip sync and picture quality
+
+- **Picture delay (`video_delay_s`).** Ojin sends a frame's audio and picture together, but the picture is published at once while the audio waits in a small buffer, so the picture can arrive early. The best hold depends on the face model, and the plugin cannot tell which one your config ID is:
+
+  | Face model | Best `video_delay_s` | Measured (Chrome receiver through VideoSDK, 11 Dec 2026) |
+  |---|---|---|
+  | Human Presence | `0` | picture about 55 to 90 ms late even at 0 |
+  | Human Portrait | `0.075` | zero offset near 75 ms |
+
+  The default, `0.03`, is a compromise that keeps both inside what people tolerate (picture up to about 45 ms early or 125 ms late). Set the value for your model: `OjinAvatar(video_delay_s=0)` for Presence, `0.075` for Portrait. Measurements vary by about 40 ms from run to run, so judge by eye in your own receiver.
+- **Picture quality (`video_bitrate_kbps`).** VideoSDK agents publish VP8 through vsaiortc, whose encoder starts at 500 kbit/s and may only move between 250 kbit/s and 1.5 Mbit/s. A talking face is hard content for that, so each reply started soft (quantiser about 92 at speech start, 17 to 27 once it caught up). The plugin now starts the encoder at 2.5 Mbit/s and lets it reach 2.5 Mbit/s; the minimum stays low (the library's 250 kbit/s), so a weaker connection can still pull the rate down. This is a process-wide vsaiortc setting, applied when the avatar connects. Pass `video_bitrate_kbps=0` to keep the library default, or another value for a different budget; it needs a receiver with the bandwidth.
+- **Start of the session.** The receiver cannot line audio and video up until it has received RTCP sender reports for both, about 5 s after the first audio. Do not have the agent speak in the first 5 to 6 s after the visitor joins, or the first words are off. `examples/agent.py` waits `GREETING_DELAY_S = 6.5` before its greeting.
+
+## Connection drops and reconnect
+
+If the Ojin connection drops, the plugin notices within a few seconds, logs why, and the agent keeps talking with its own voice and a frozen face. The plugin looks at the socket every 0.5 s and pings it every 2 s; no answer within 4 s counts as a drop. (The Ojin client's own keepalive only gives up 30 to 40 s after the network goes away, which is what a real session saw: a frozen face for the rest of the call.)
+
+By default the avatar then stays gone. Pass `OjinAvatar(reconnect=True)` and the plugin opens a new Ojin session instead: up to 3 attempts, after waits of 0.5, 1 and 2 s (`reconnect_backoff_s`). The audio and video tracks stay the same objects, so nothing is republished. When a session is ready, the voice-only audio already queued finishes first, then the avatar returns for the next reply. Expect the picture frozen for about 3 to 6 s in all. The reply that was being rendered when the connection dropped is cut off where it was: the plugin hands a reply's audio to Ojin within a fraction of a second, so what Ojin had not yet shown is lost with the session (in the hosted-demo proof, a 7 s reply stopped after 3 to 4 s). It is not repeated; the next reply comes back with the avatar. If all attempts fail, the agent stays voice only. Log lines to look for: `Ojin reconnect: attempt 1 of 3`, `ok after ... ms`, `gave up after 3 attempts`.
+
+A reconnect opens a new Ojin session, so it starts a new billed session; it happens only after a drop.
+
+## Low-latency recipe
+
+Most of the time between the end of your speech and the avatar's first word is in the pipeline, not in Ojin. These settings mattered, measured on a hosted demo (Human Presence, VideoSDK, production Ojin; time from the end of the user's speech to the first avatar audio):
+
+| Setting | Why |
+|---|---|
+| End-of-utterance wait `EOUConfig(min_max_speech_wait_timeout=[0.2, 0.5])` | VideoSDK's default minimum wait is 0.5 s; 0.2 s saves 0.3 s per reply (a longer pause still waits up to the max, 0.5 s here) |
+| A fast LLM, for example a Qwen model on Cerebras through OpenRouter | first-token time dominates: no reasoning mode, short answers (`max_completion_tokens` about 150) |
+| ElevenLabs flash with streaming | `ElevenLabsTTS(model="eleven_flash_v2_5", enable_streaming=True, response_format="pcm_24000")` (the model and streaming are the plugin's defaults) |
+| Deepgram `nova-3` speech-to-text | what the numbers below were measured with |
+| Same region | run the agent near VideoSDK, Ojin and your model providers |
+
+Measured on that demo: median about 2.6 s, down from about 3.5 s with the defaults. Deepgram Flux (`DeepgramSTTV2`, with preemptive generation) is being evaluated and is not part of these numbers.
 
 ## How it works
 
 VideoSDK publishes the plugin's audio and video tracks as the agent's microphone and camera, and copies every TTS chunk to the plugin, muting the raw TTS.
 The plugin feeds those chunks to an Ojin session through the `ojin-client` SDK (one Ojin turn per reply), which returns paced, lip-synced audio and video.
 On barge-in the plugin fades out queued avatar audio (60 ms), drops queued video and cancels the reply in Ojin.
-If the Ojin session fails mid-call, the plugin plays the agent's TTS itself (frozen face) and logs the reason.
+If the Ojin session fails mid-call, the plugin plays the agent's TTS itself (frozen face) and logs the reason; with `reconnect=True` it then opens a new session and brings the avatar back.
 Details and source references: [DESIGN.md](DESIGN.md).
 
 ## Known limits

@@ -10,6 +10,12 @@ pytest.importorskip("videosdk.plugins.elevenlabs")
 pytest.importorskip("dotenv")
 
 
+@pytest.fixture(autouse=True)
+def no_dotenv(monkeypatch):
+    """The example loads .env with override on import; a local .env must not override what a test sets."""
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: False)
+
+
 def load_example():
     path = pathlib.Path(__file__).parent.parent / "examples" / "agent.py"
     spec = importlib.util.spec_from_file_location("example_agent", path)
@@ -29,7 +35,7 @@ def test_openrouter_providers(monkeypatch):
     monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
     stt, llm, tts = load_example().build_providers("openrouter-deepgram-elevenlabs")
     assert type(stt).__name__ == "DeepgramSTT"
-    assert llm.model == "openai/gpt-4o-mini"
+    assert llm.model == "qwen/qwen3.8-27b"
     assert tts.response_format == "pcm_24000"
     assert tts.voice == "voice123"
 
