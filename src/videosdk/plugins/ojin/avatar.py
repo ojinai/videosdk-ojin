@@ -12,7 +12,7 @@ import asyncio
 import contextlib
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from ._video import DEFAULT_VIDEO_BITRATE_KBPS, set_video_bitrate
@@ -20,7 +20,16 @@ from .tracks import DEFAULT_VIDEO_DELAY_S, OjinAudioTrack, OjinVideoTrack
 
 logger = logging.getLogger(__name__)
 
-WATCHDOG_INTERVAL_S = 2.0  # how often the plugin checks that Ojin's socket is still open
+WATCHDOG_INTERVAL_S = (
+    0.5  # how often the plugin checks that Ojin's socket is still open (was 2 s up to 0.1.3)
+)
+PING_INTERVAL_S = 2.0  # how often the plugin sends its own websocket ping (see pong_timeout_s)
+DEFAULT_PONG_TIMEOUT_S = 4.0  # a ping unanswered this long means the connection is dead
+# The ojin client's own keepalive is ping_interval=30 and ping_timeout=10 inside its connect(), so a
+# silently dead socket is only noticed 30 to 40 s later; the plugin's own probe notices it in about 6 s.
+DEFAULT_RECONNECT_BACKOFF_S: tuple[float, ...] = (0.5, 1.0, 2.0)  # one attempt after each wait
+RECONNECT_READY_TIMEOUT_S = 8.0  # a replacement session must be ready this fast, or the attempt fails
+RECONNECT_DRAIN_MAX_S = 15.0  # at most this long waiting for voice-only audio to play out before the swap
 
 # What VideoSDK's TTS track hands to avatar sinks (raw TTS PCM; the Simli and Anam
 # plugins assume the same).
@@ -53,6 +62,16 @@ class OjinAvatar:
     picture at the start of each reply; 0 keeps vsaiortc's own 500 kbit/s start. It is a process-wide setting
     of vsaiortc, applied when the avatar connects.
 
+    ``reconnect=True`` opens a new Ojin session when the connection drops (off by default). The agent
+    stays audible with voice only while it does, then the avatar comes back on the same tracks. After
+    each failed attempt the plugin waits the next value of ``reconnect_backoff_s`` (default 0.5, 1 and
+    2 s, so 3 attempts) and keeps voice only if all fail. A reply that was being rendered when the
+    connection dropped is spoken voice-only to its end; it is never replayed.
+
+    The plugin checks the socket every ``watchdog_interval_s`` (default 0.5 s) and sends its own
+    websocket ping every 2 s; no answer within ``pong_timeout_s`` (default 4 s, 0 turns it off) counts
+    as a dropped connection. Without it the ojin client's own keepalive needs 30 to 40 s.
+
     Note: this class deliberately has no ``participant_id`` attribute; VideoSDK
     treats objects that have one as a separate avatar-server participant.
     """
@@ -70,6 +89,10 @@ class OjinAvatar:
         video_delay_s: float = DEFAULT_VIDEO_DELAY_S,
         video_bitrate_kbps: int = DEFAULT_VIDEO_BITRATE_KBPS,
         client_factory: Callable[..., Any] | None = None,
+        reconnect: bool = False,
+        reconnect_backoff_s: Sequence[float] = DEFAULT_RECONNECT_BACKOFF_S,
+        watchdog_interval_s: float | None = None,
+        pong_timeout_s: float = DEFAULT_PONG_TIMEOUT_S,
     ) -> None:
         self._api_key = api_key or os.getenv("OJIN_API_KEY")
         self._config_id = config_id or os.getenv("OJIN_CONFIG_ID")
@@ -89,6 +112,18 @@ class OjinAvatar:
             raise ValueError("video_bitrate_kbps must be >= 0")
         self._video_bitrate_kbps = int(video_bitrate_kbps)
         self._client_factory = client_factory
+        self._reconnect = bool(reconnect)
+        self._reconnect_backoff = tuple(float(w) for w in reconnect_backoff_s)
+        if any(w < 0 for w in self._reconnect_backoff):
+            raise ValueError("reconnect_backoff_s must be >= 0")
+        if self._reconnect and not self._reconnect_backoff:
+            raise ValueError("reconnect_backoff_s needs at least one wait (one wait per attempt)")
+        if watchdog_interval_s is not None and watchdog_interval_s <= 0:
+            raise ValueError("watchdog_interval_s must be > 0")
+        if pong_timeout_s < 0:
+            raise ValueError("pong_timeout_s must be >= 0")
+        self._watchdog_interval = watchdog_interval_s
+        self._pong_timeout = float(pong_timeout_s)
 
         self.audio_track: OjinAudioTrack | None = None
         self.video_track: OjinVideoTrack | None = None
@@ -111,6 +146,7 @@ class OjinAvatar:
         # nothing playing to cancel), so the reply would then play in full. Cancel it when it starts.
         self._cancel_when_started = False
         self._late_cancel: asyncio.Task | None = None
+        self._reconnect_task: asyncio.Task | None = None
 
     # -- state -----------------------------------------------------------------
 
@@ -123,33 +159,15 @@ class OjinAvatar:
 
     async def connect(self) -> tuple[OjinAudioTrack, OjinVideoTrack]:
         """Open the Ojin session and create the tracks VideoSDK will publish."""
-        from ojin.stv import QueueOutput, STVEvent
-
-        factory = self._client_factory
-        if factory is None:
-            from ojin.stv import OjinSTVClient as factory  # noqa: N813
-
-        kwargs: dict[str, Any] = {}
-        if self._ws_url:
-            kwargs["ws_url"] = self._ws_url
-        if self._stv_config is not None:
-            kwargs["config"] = self._stv_config
+        from ojin.stv import STVEvent
 
         set_video_bitrate(self._video_bitrate_kbps)
         self.audio_track = OjinAudioTrack()
         self.video_track = OjinVideoTrack(delay_s=self._video_delay_s)
-        client = factory(
-            api_key=self._api_key,
-            config_id=self._config_id,
-            output=QueueOutput(max_video=50),
-            **kwargs,
-        )
+        client = self._build_client()
         self._client = client
+        self._attach(client)
         client.add_listener(STVEvent.SESSION_READY, self._on_ready)
-        client.add_listener(STVEvent.ERROR, self._on_error)
-        client.add_listener(STVEvent.CLOSED, self._on_closed)
-        client.add_listener(STVEvent.BOT_STOPPED_SPEAKING, self._on_bot_stopped)
-        client.add_listener(STVEvent.BOT_STARTED_SPEAKING, self._on_bot_started)
         self.audio_track.on_input_enabled = self._on_input_enabled
 
         # start() does not raise when the connection fails: it emits a fatal ERROR,
@@ -175,7 +193,7 @@ class OjinAvatar:
             return
         self._closing = True
         await self._close_client()
-        for task in (self._consumer, self._watchdog, self._late_cancel):
+        for task in (self._reconnect_task, self._consumer, self._watchdog, self._late_cancel):
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -331,6 +349,41 @@ class OjinAvatar:
         if not self._closing and self._consumer is not None:
             self._degrade("Ojin session closed")
 
+    def _build_client(self) -> Any:
+        from ojin.stv import OjinSTVClient, QueueOutput
+
+        factory = self._client_factory or OjinSTVClient
+        kwargs: dict[str, Any] = {}
+        if self._ws_url:
+            kwargs["ws_url"] = self._ws_url
+        if self._stv_config is not None:
+            kwargs["config"] = self._stv_config
+        return factory(
+            api_key=self._api_key,
+            config_id=self._config_id,
+            output=QueueOutput(max_video=50),
+            **kwargs,
+        )
+
+    def _attach(self, client: Any) -> None:
+        """Listen to ``client``'s events, but only while it is the current session.
+
+        A replaced session's late CLOSED or ERROR must not degrade its successor.
+        """
+        from ojin.stv import STVEvent
+
+        def current(handler: Callable[..., None]) -> Callable[..., None]:
+            def call(**kwargs: Any) -> None:
+                if client is self._client:
+                    handler(**kwargs)
+
+            return call
+
+        client.add_listener(STVEvent.ERROR, current(self._on_error))
+        client.add_listener(STVEvent.CLOSED, current(self._on_closed))
+        client.add_listener(STVEvent.BOT_STOPPED_SPEAKING, current(self._on_bot_stopped))
+        client.add_listener(STVEvent.BOT_STARTED_SPEAKING, current(self._on_bot_started))
+
     def _degrade(self, reason: str) -> None:
         if self._degraded or self._closing:
             return
@@ -342,18 +395,131 @@ class OjinAvatar:
             self.audio_track.voice_only = True
             self.audio_track.allow_long_buffer()
             self.audio_track.turn_finished()
-        logger.error("%s; the agent continues with voice only and a frozen avatar", reason)
+        if self._reconnect and self._reconnect_task is None:
+            try:
+                self._reconnect_task = asyncio.get_running_loop().create_task(self._reconnect_session(reason))
+            except RuntimeError:
+                pass  # no running loop (not expected): stay voice only
+        if self._reconnect_task is not None:
+            logger.error("%s; the agent continues with voice only while the avatar reconnects", reason)
+        else:
+            logger.error("%s; the agent continues with voice only and a frozen avatar", reason)
+
+    async def _open_replacement(self) -> Any:
+        """Start a new Ojin session and wait until it is ready. Raises when it is not."""
+        from ojin.stv import STVEvent
+
+        client = self._build_client()
+        ready = asyncio.Event()
+        failures: list[str] = []
+
+        def on_error(message: str = "", fatal: bool = False, **_: object) -> None:
+            if fatal:
+                failures.append(str(message) or "unknown error")
+                ready.set()
+
+        client.add_listener(STVEvent.SESSION_READY, lambda **_: ready.set())
+        client.add_listener(STVEvent.ERROR, on_error)
+        try:
+            await client.start()
+            await asyncio.wait_for(ready.wait(), min(self._ready_timeout, RECONNECT_READY_TIMEOUT_S))
+        except BaseException as e:
+            with contextlib.suppress(Exception):
+                await client.close()
+            if isinstance(e, TimeoutError):
+                raise OjinAvatarError("session not ready in time") from None
+            raise
+        if failures:
+            with contextlib.suppress(Exception):
+                await client.close()
+            raise OjinAvatarError(f"session failed to start: {failures[0]}")
+        return client
+
+    async def _reconnect_session(self, reason: str) -> None:
+        """Replace a dead Ojin session. Voice-only covers the gap; the tracks stay the same objects."""
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        attempts = len(self._reconnect_backoff)
+        try:
+            for task in (self._consumer, self._watchdog):
+                if task is not None:
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await task
+            await self._close_client()
+            for n, wait in enumerate(self._reconnect_backoff, 1):
+                await asyncio.sleep(wait)
+                if self._closing:
+                    return
+                logger.warning("Ojin reconnect: attempt %d of %d (%s)", n, attempts, reason)
+                try:
+                    client = await self._open_replacement()
+                except Exception as e:
+                    logger.warning("Ojin reconnect: attempt %d of %d failed: %s", n, attempts, e)
+                    continue
+                ready_ms = int((loop.time() - t0) * 1000)
+                # Let the voice-only audio already queued play out first: nothing is cut or repeated.
+                track = self.audio_track
+                deadline = loop.time() + RECONNECT_DRAIN_MAX_S
+                while track is not None and track.buffered_ms >= 60 and not self._closing:
+                    if loop.time() > deadline:
+                        break
+                    await asyncio.sleep(0.1)
+                if self._closing:
+                    await client.close()
+                    return
+                async with self._lock:
+                    self._swap_in(client)
+                logger.warning(
+                    "Ojin reconnect: ok after %d ms (session ready after %d ms, attempt %d of %d)",
+                    int((loop.time() - t0) * 1000),
+                    ready_ms,
+                    n,
+                    attempts,
+                )
+                return
+            logger.error(
+                "Ojin reconnect: gave up after %d attempts (%d ms); the agent stays voice only",
+                attempts,
+                int((loop.time() - t0) * 1000),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Ojin reconnect: gave up on an unexpected error; the agent stays voice only")
+        finally:
+            self._reconnect_task = None
+
+    def _swap_in(self, client: Any) -> None:
+        """Make ``client`` the live session (called with the lock held, nothing awaited)."""
+        self._client = client
+        self._epoch += 1  # a late chunk of the interrupted reply is dropped, never replayed
+        self._turn_open = False
+        self._cancel_when_started = False
+        self._attach(client)
+        track = self.audio_track
+        if track is not None:
+            track.turn_active = False
+            track.voice_only = False
+            track.restore_buffer_cap()
+        self._degraded = None
+        self._consumer = asyncio.get_running_loop().create_task(self._consume(client))
+        self._watchdog = asyncio.get_running_loop().create_task(self._watch_connection(client))
 
     async def _watch_connection(self, client: Any) -> None:
         """Fall back to voice only when Ojin's socket dies without saying so.
 
         After the session is ready the Ojin client reports a dropped connection to nobody: its receive
         loop just ends, the output keeps producing idle frames, and agent audio sent afterwards is lost.
-        So look at the transport itself now and then. Clients without that transport (fakes, WebRTC)
+        So look at the transport itself now and then, and ping it: the ojin client's own keepalive only
+        gives up 30 to 40 s after the network went away. Clients without that transport (fakes, WebRTC)
         are skipped.
         """
+        loop = asyncio.get_running_loop()
+        pong: Any = None  # the pending answer to our last ping
+        pinged_at = last_ping = loop.time()
         while not self._closing and not self._degraded:
-            await asyncio.sleep(WATCHDOG_INTERVAL_S)
+            await asyncio.sleep(self._watchdog_interval or WATCHDOG_INTERVAL_S)
             transport = getattr(client, "_client", None)
             check = getattr(transport, "is_connected", None)
             if not callable(check):
@@ -364,6 +530,27 @@ class OjinAvatar:
                 continue
             if not alive and not self._closing:
                 self._degrade("Ojin connection lost")
+                break
+            ping = getattr(getattr(transport, "_ws", None), "ping", None)
+            if self._pong_timeout <= 0 or not callable(ping):
+                continue
+            now = loop.time()
+            if pong is not None:
+                if pong.done():
+                    pong = None
+                elif now - pinged_at > self._pong_timeout:
+                    pong.cancel()
+                    if not self._closing:
+                        self._degrade(
+                            f"Ojin connection lost (no answer to a ping for {self._pong_timeout:g} s)"
+                        )
+                    break
+            elif now - last_ping >= PING_INTERVAL_S:
+                last_ping = pinged_at = now
+                try:
+                    pong = await ping()
+                except Exception:
+                    continue  # closed sockets show up in is_connected on the next round
 
     async def _close_client(self) -> None:
         client, self._client = self._client, None

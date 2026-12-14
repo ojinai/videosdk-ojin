@@ -151,6 +151,10 @@ await session.start(wait_for_participant=True, run_until_shutdown=True)
 | `stv_config` | | `ojin.stv.STVConfig()` |
 | `video_delay_s` | | 0.03 s: how long each picture is held so it meets its audio (see [Lip sync](#lip-sync-and-picture-quality)) |
 | `video_bitrate_kbps` | | 2500: the bitrate the video track starts at (0 keeps vsaiortc's 500 kbit/s start) |
+| `reconnect` | | `False`: open a new Ojin session when the connection drops (see [Connection drops](#connection-drops-and-reconnect)) |
+| `reconnect_backoff_s` | | `(0.5, 1.0, 2.0)`: the wait before each attempt, so 3 attempts |
+| `watchdog_interval_s` | | 0.5 s: how often the plugin checks that the socket is open |
+| `pong_timeout_s` | | 4 s: no answer to the plugin's own ping (sent every 2 s) for this long means the connection is dead; 0 turns the ping off |
 
 ## Lip sync and picture quality
 
@@ -164,6 +168,14 @@ await session.start(wait_for_participant=True, run_until_shutdown=True)
   The default, `0.03`, is a compromise that keeps both inside what people tolerate (picture up to about 45 ms early or 125 ms late). Set the value for your model: `OjinAvatar(video_delay_s=0)` for Presence, `0.075` for Portrait. Measurements vary by about 40 ms from run to run, so judge by eye in your own receiver.
 - **Picture quality (`video_bitrate_kbps`).** VideoSDK agents publish VP8 through vsaiortc, whose encoder starts at 500 kbit/s and may only move between 250 kbit/s and 1.5 Mbit/s. A talking face is hard content for that, so each reply started soft (quantiser about 92 at speech start, 17 to 27 once it caught up). The plugin now starts the encoder at 2.5 Mbit/s and lets it reach 2.5 Mbit/s; the minimum stays low (the library's 250 kbit/s), so a weaker connection can still pull the rate down. This is a process-wide vsaiortc setting, applied when the avatar connects. Pass `video_bitrate_kbps=0` to keep the library default, or another value for a different budget; it needs a receiver with the bandwidth.
 - **Start of the session.** The receiver cannot line audio and video up until it has received RTCP sender reports for both, about 5 s after the first audio. Do not have the agent speak in the first 5 to 6 s after the visitor joins, or the first words are off. `examples/agent.py` waits `GREETING_DELAY_S = 6.5` before its greeting.
+
+## Connection drops and reconnect
+
+If the Ojin connection drops, the plugin notices within a few seconds, logs why, and the agent keeps talking with its own voice and a frozen face. The plugin looks at the socket every 0.5 s and pings it every 2 s; no answer within 4 s counts as a drop. (The Ojin client's own keepalive only gives up 30 to 40 s after the network goes away, which is what a real session saw: a frozen face for the rest of the call.)
+
+By default the avatar then stays gone. Pass `OjinAvatar(reconnect=True)` and the plugin opens a new Ojin session instead: up to 3 attempts, after waits of 0.5, 1 and 2 s (`reconnect_backoff_s`). The audio and video tracks stay the same objects, so nothing is republished. When a session is ready, the voice-only audio already queued finishes first, then the avatar returns for the next reply. Expect the picture frozen for about 3 to 6 s in all. The reply that was being rendered when the connection dropped is spoken voice-only to its end and is not repeated. If all attempts fail, the agent stays voice only. Log lines to look for: `Ojin reconnect: attempt 1 of 3`, `ok after ... ms`, `gave up after 3 attempts`.
+
+A reconnect opens a new Ojin session, so it starts a new billed session; it happens only after a drop.
 
 ## Low-latency recipe
 
@@ -184,7 +196,7 @@ Measured on that demo: median about 2.6 s, down from about 3.5 s with the defaul
 VideoSDK publishes the plugin's audio and video tracks as the agent's microphone and camera, and copies every TTS chunk to the plugin, muting the raw TTS.
 The plugin feeds those chunks to an Ojin session through the `ojin-client` SDK (one Ojin turn per reply), which returns paced, lip-synced audio and video.
 On barge-in the plugin fades out queued avatar audio (60 ms), drops queued video and cancels the reply in Ojin.
-If the Ojin session fails mid-call, the plugin plays the agent's TTS itself (frozen face) and logs the reason.
+If the Ojin session fails mid-call, the plugin plays the agent's TTS itself (frozen face) and logs the reason; with `reconnect=True` it then opens a new session and brings the avatar back.
 Details and source references: [DESIGN.md](DESIGN.md).
 
 ## Known limits

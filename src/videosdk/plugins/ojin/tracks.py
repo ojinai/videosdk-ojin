@@ -68,6 +68,7 @@ class OjinAudioTrack(CustomAudioTrack):
         self._samples = int(self._rate * AUDIO_PTIME)
         self._chunk_bytes = self._samples * self._channels * 2
         self._max_bytes = max(int(max_buffer_s / AUDIO_PTIME), 5) * self._chunk_bytes
+        self._normal_max_bytes = self._max_bytes
         self._buffer = bytearray()
         self._converter = None
         self._converter_key: tuple[int, int] | None = None
@@ -250,6 +251,10 @@ class OjinAudioTrack(CustomAudioTrack):
     def allow_long_buffer(self, seconds: float = 300.0) -> None:
         """Keep up to ``seconds`` of audio (plugin-played TTS arrives much faster than real time)."""
         self._max_bytes = max(int(seconds / AUDIO_PTIME), 5) * self._chunk_bytes
+
+    def restore_buffer_cap(self) -> None:
+        """Back to the normal buffer cap, after the avatar returns from voice only."""
+        self._max_bytes = self._normal_max_bytes
 
     def clear(self) -> None:
         """Drop buffered audio (barge-in while the plugin plays TTS itself)."""
