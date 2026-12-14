@@ -66,7 +66,7 @@ class OjinAvatar:
     stays audible with voice only while it does, then the avatar comes back on the same tracks. After
     each failed attempt the plugin waits the next value of ``reconnect_backoff_s`` (default 0.5, 1 and
     2 s, so 3 attempts) and keeps voice only if all fail. A reply that was being rendered when the
-    connection dropped is spoken voice-only to its end; it is never replayed.
+    connection dropped stays cut off (Ojin already had its audio); it is never replayed.
 
     The plugin checks the socket every ``watchdog_interval_s`` (default 0.5 s) and sends its own
     websocket ping every 2 s; no answer within ``pong_timeout_s`` (default 4 s, 0 turns it off) counts
