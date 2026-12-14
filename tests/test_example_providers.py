@@ -10,6 +10,12 @@ pytest.importorskip("videosdk.plugins.elevenlabs")
 pytest.importorskip("dotenv")
 
 
+@pytest.fixture(autouse=True)
+def no_dotenv(monkeypatch):
+    """The example loads .env with override on import; a local .env must not override what a test sets."""
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: False)
+
+
 def load_example():
     path = pathlib.Path(__file__).parent.parent / "examples" / "agent.py"
     spec = importlib.util.spec_from_file_location("example_agent", path)
