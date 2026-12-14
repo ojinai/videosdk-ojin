@@ -30,11 +30,12 @@ browser so I can talk to the avatar. Rules: never request, read, print, echo, lo
    ELEVENLABS_API_KEY for the openrouter path. Leave VIDEOSDK_ROOM_ID and OJIN_WS_URL empty so the example creates its own new room and uses the
    production Ojin endpoint. Wait until I say it is done. Never open, cat or print .env. Then check only that the NAMES have a value, for these names (openai path: OJIN_API_KEY OJIN_CONFIG_ID OPENAI_API_KEY; openrouter path: OJIN_API_KEY OJIN_CONFIG_ID
    EXAMPLE_PROVIDERS OPENROUTER_API_KEY DEEPGRAM_API_KEY ELEVENLABS_API_KEY): `for n in <names>; do grep -Eq "^(export )?$n=[\"']?[^\"'[:space:]]" .env && echo "$n set" || echo "$n MISSING"; done`
-   (for VideoSDK, either VIDEOSDK_AUTH_TOKEN or both VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY). If any is MISSING, tell me which name and wait again.
-4. `uv sync --extra example` (add `--extra example-openrouter` for the openrouter path).
+   (for VideoSDK, either VIDEOSDK_AUTH_TOKEN or both VIDEOSDK_API_KEY and VIDEOSDK_SECRET_KEY). If any is MISSING, tell me which name and wait again. The path is whatever .env selects, not which keys happen to be filled in: the openrouter path if
+   `grep -Eq "^(export )?EXAMPLE_PROVIDERS=[\"']?openrouter-deepgram-elevenlabs" .env` succeeds, otherwise the openai path. Tell me which path that is.
+4. Install for that path: openai path `uv sync --extra example`; openrouter path `uv sync --extra example --extra example-openrouter`.
 5. Check port 8000 is free: stop and tell me if `lsof` is missing (`command -v lsof`) or if `lsof -nP -iTCP:8000 -sTCP:LISTEN` prints anything. Then (so no inherited setting overrides the production endpoint or the new room; examples/agent.py loads .env with override, so .env wins over exported provider and credential variables) start
    `umask 077; env -u OJIN_WS_URL -u VIDEOSDK_ROOM_ID PYTHONUNBUFFERED=1 uv run python examples/agent.py > agent.log 2>&1 & echo $! > agent.pid` (the umask sits in the same command, so agent.log and agent.pid are readable only by you) and poll agent.log for "Interact with agent here at"
-   (70 to 110 s; give up after 180 s, tell me the log tail without secrets, and go to step 8). Strip ANSI codes (ESC=$(printf '\033'); sed "s/${ESC}\[[0-9;]*m//g"), extract the
+   (70 to 110 s; check in steps of at most 30 s so no single command runs long; give up after 180 s, tell me the log tail without secrets, and go to step 8). Strip ANSI codes (ESC=$(printf '\033'); sed "s/${ESC}\[[0-9;]*m//g"), extract the
    https://playground.videosdk.live/... link into a private file and never echo it (run `umask 077` in the same command that creates the file; step 7 builds the viewer address from that file).
 6. Serve the viewer: `umask 077; uv run python -m http.server 8000 --bind 127.0.0.1 --directory examples > /dev/null 2>&1 & echo $! > http.pid` (output discarded, so request lines never log a token).
 7. In one command (so no link is echoed), build my viewer address in a private file from the link file of step 5
